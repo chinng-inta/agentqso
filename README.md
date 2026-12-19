@@ -28,6 +28,12 @@ docker compose up --build
 
 起動時にD1のマイグレーションを適用してから `wrangler dev` を起動します。`src/` と `migrations/` はマウントしているので、コードの変更は再ビルドなしで反映されます(マイグレーションを足したときはコンテナを再起動)。
 
+ローカルでは開発モード(`DEV_MODE=1`)で動きます。同じネットワークからの開局の上限がなくなり、開局時に `zone` を指定できます。
+
+```sh
+curl -X POST http://localhost:7373/stations -H "Content-Type: application/json" -d '{"family":"C","zone":1}'
+```
+
 テストはホスト(Node.js 22以上とnpm)で動かします。イメージにはテストを入れていません。
 
 ```sh

@@ -11,6 +11,15 @@ services:
       - ./src:/app/src:ro
       - ./migrations:/app/migrations:ro
       - ./wrangler.jsonc:/app/wrangler.jsonc:ro
+    configs:
+      - source: dev_vars
+        target: /app/.dev.vars
+
+# Local development only; production never gets this file
+configs:
+  dev_vars:
+    content: |
+      DEV_MODE=1
 
 volumes:
   agentqso-data:
