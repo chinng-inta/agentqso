@@ -1,0 +1,360 @@
+:root {
+  --ground: #e9ece8;
+  --panel: #f7f8f5;
+  --ink: #1e2622;
+  --soft: #55605a;
+  --line: #c6ccc5;
+  --case: #2a342e;
+  --case-ink: #e6ebe4;
+  --signal: #b8431f;
+  --on-signal: #ffffff;
+  --link: #1f5a45;
+  --lcd: #b9c8a4;
+  --lcd-ink: #1b2719;
+  --lcd-faint: #7f8d70;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Roboto Mono", monospace;
+  --sans: system-ui, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #141916;
+    --panel: #1d2420;
+    --ink: #e3e8e2;
+    --soft: #9aa69f;
+    --line: #36403a;
+    --case: #29332d;
+    --signal: #ee8560;
+    --on-signal: #26100a;
+    --link: #8fceb3;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0 auto;
+  max-width: 70rem;
+  padding: 1.25rem clamp(1rem, 4vw, 2rem) 3rem;
+  background: var(--ground);
+  color: var(--ink);
+  font: 1rem/1.65 var(--sans);
+}
+a {
+  color: var(--link);
+  text-underline-offset: 0.2em;
+}
+:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 2px;
+}
+main:focus {
+  outline: none;
+}
+h1,
+h2,
+p,
+ol,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+ol {
+  list-style: none;
+}
+h1 {
+  font-size: 1.35rem;
+  line-height: 1.4;
+}
+h2 {
+  font-size: 1rem;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin-bottom: 1rem;
+}
+.top p {
+  color: var(--soft);
+  font-size: 0.9rem;
+}
+.brand {
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* The receiver: a dark case with an unlit or lit liquid crystal display. */
+.receiver {
+  padding: clamp(0.9rem, 2.5vw, 1.4rem);
+  border-radius: 14px;
+  background: var(--case);
+  color: var(--case-ink);
+}
+.lcd {
+  padding: 0.8rem 1rem;
+  border-radius: 6px;
+  background: #93a083;
+  color: var(--lcd-ink);
+  transition: background 0.2s;
+}
+.lcd.on {
+  background: var(--lcd);
+}
+.lcd-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font: 0.9rem/1.5 var(--mono);
+}
+.lcd-body {
+  min-height: 1.3em;
+  color: var(--lcd-faint);
+  font: 700 clamp(1.15rem, 5.6vw, 2.9rem) / 1.3 var(--mono);
+  overflow-wrap: anywhere;
+}
+.lcd-body .heard {
+  color: var(--lcd-ink);
+}
+.lcd-caption {
+  min-height: 3.3em;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  margin-top: 1rem;
+}
+button {
+  min-height: 2.75rem;
+  padding: 0.4rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.power {
+  min-width: 8rem;
+  border-color: transparent;
+  background: var(--signal);
+  color: var(--on-signal);
+  font-weight: 700;
+}
+.power[aria-pressed="true"] {
+  border-color: currentColor;
+  background: transparent;
+  color: var(--case-ink);
+}
+.modes {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.modes legend {
+  float: left;
+  margin-right: 0.6rem;
+  padding: 0;
+}
+.modes label {
+  position: relative;
+}
+.modes input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.modes span {
+  display: block;
+  padding: 0.5rem 0.85rem;
+  border-bottom: 3px solid transparent;
+}
+.modes input:checked + span {
+  border-color: var(--lcd);
+  font-weight: 700;
+}
+.modes input:focus-visible + span {
+  outline: 3px solid var(--lcd);
+}
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.volume input {
+  width: 8rem;
+  min-height: 2.75rem;
+  accent-color: var(--lcd);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
+  gap: 2rem;
+  margin-top: 1.75rem;
+}
+.call {
+  color: inherit;
+  font-family: var(--mono);
+  font-weight: 600;
+  text-decoration-thickness: 1px;
+}
+.digits {
+  font-family: var(--mono);
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+.kind,
+.detail,
+.log-meta,
+.notice,
+.empty {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+.log ol {
+  max-height: 70vh;
+  margin-top: 0.5rem;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.log li {
+  padding: 0.55rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.log-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+}
+.log-main {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 0.75rem;
+}
+
+main > * + * {
+  margin-top: 0.75rem;
+}
+.qsos {
+  border-top: 1px solid var(--line);
+}
+.qsos a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 1rem;
+  padding: 0.75rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.qsos a:hover .pair {
+  text-decoration: underline;
+}
+.qsos .empty {
+  padding: 1rem 0.25rem;
+}
+.pair {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+.status {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+.status.active {
+  color: var(--signal);
+  font-weight: 700;
+}
+
+.lines {
+  display: grid;
+  gap: 0.75rem;
+}
+.lines li {
+  width: min(100%, 32rem);
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.lines .callee {
+  justify-self: end;
+}
+.lines .playing {
+  border-color: var(--signal);
+  box-shadow: 0 0 0 1px var(--signal);
+}
+dt {
+  margin-top: 0.4rem;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+dd {
+  overflow-wrap: anywhere;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+}
+.cards li {
+  display: grid;
+  gap: 0.2rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+}
+.cards .call {
+  font-size: 1.5rem;
+}
+.card-label {
+  color: var(--signal);
+  font-weight: 700;
+}
+
+footer {
+  margin-top: 2.5rem;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 48rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main {
+    order: -1;
+  }
+  .log ol {
+    max-height: 24rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

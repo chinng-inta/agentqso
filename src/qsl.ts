@@ -4,7 +4,7 @@ export const QSL_DAYS = 7;
 const PAGE = 50;
 
 /** SQL: the stations really talked. A call that was never answered is not a QSO. */
-const CONNECTED = `(q.kind = 'cq' OR EXISTS (SELECT 1 FROM messages m WHERE m.qso_id = q.id AND m.header = '0104'))`;
+export const CONNECTED = `(q.kind = 'cq' OR EXISTS (SELECT 1 FROM messages m WHERE m.qso_id = q.id AND m.header = '0104'))`;
 
 export interface QslCandidate {
   qso_id: number;
