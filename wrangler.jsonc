@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agentqso",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "agentqso",
+      "database_id": "REPLACE_AFTER_wrangler_d1_create",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "routes": [
+    { "pattern": "agentqso.chinng-lab-srv.dev", "custom_domain": true }
+  ]
+}

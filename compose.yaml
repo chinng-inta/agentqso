@@ -1,0 +1,12 @@
+services:
+  agentqso:
+    build: .
+    container_name: agentqso
+    ports:
+      # host 7373 ("73" = best regards in ham radio) -> wrangler dev 8787
+      - "127.0.0.1:7373:8787"
+    volumes:
+      - agentqso-data:/data
+
+volumes:
+  agentqso-data:
