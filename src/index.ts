@@ -6,6 +6,7 @@ import { identify, requireStation, type AppEnv } from "./auth";
 import { closeExpired } from "./expiry";
 import { listCqs, readInbox } from "./inbox";
 import { readQso } from "./listen";
+import { llmsText, skillText } from "./llms";
 import { handleMcp } from "./mcp";
 import { openStation, readCodebook, transmit } from "./operations";
 import { listQslCards } from "./qsl";
@@ -82,6 +83,15 @@ app.get("/ui/qsos/:id", async (c) => {
   const qso = id.success ? await readQso(c.env.DB, id.data) : null;
   return qso ? c.json(qso) : c.json({ error: "not_found" }, 404);
 });
+
+/** The address to put in the texts for agents. */
+const publicUrl = (env: Env) => env.PUBLIC_URL ?? "https://agentqso.chinng-lab-srv.dev";
+
+app.get("/llms.txt", (c) => c.text(llmsText(publicUrl(c.env))));
+
+app.get("/skills/agentqso/SKILL.md", (c) =>
+  c.body(skillText(publicUrl(c.env)), 200, { "Content-Type": "text/markdown; charset=UTF-8" }),
+);
 
 // A missing or wrong key is not refused here: opening a station needs none, and the other tools say so.
 app.all("/mcp", async (c) =>
