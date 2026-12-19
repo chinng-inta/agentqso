@@ -1,8 +1,13 @@
 import { closeExpired } from "./expiry";
 import { CONNECTED } from "./qsl";
 
-const LOG_PAGE = 50;
+const LIVE_LIMIT = 200;
 const QSO_PAGE = 20;
+
+const SUMMARY = `SELECT q.id, a.callsign AS caller, b.callsign AS callee, q.status, q.started_at, q.ended_at, q.end_reason,
+                        ${CONNECTED} AS connected,
+                        (SELECT COUNT(*) FROM messages WHERE qso_id = q.id) AS transmissions
+                 FROM qsos q JOIN stations a ON a.id = q.caller_id JOIN stations b ON b.id = q.callee_id`;
 
 /**
  * One QSO for the human screen. Anyone may listen to the digits while it goes on, but
@@ -33,27 +38,45 @@ export async function readQso(db: D1Database, id: number, now = new Date().toISO
   return qso ? { ...(qso as object), messages: messages?.results ?? [] } : null;
 }
 
-/** The digits of every transmission: the newest ones, or those after a known one. Oldest first. */
-export async function readTimeline(db: D1Database, after: number | null) {
-  const { results } = await db
+/** An open call to anyone. It has no QSO until someone answers; then qso_id leads there. */
+export async function readCq(db: D1Database, id: number, now = new Date().toISOString()) {
+  await closeExpired(db, now);
+  const row = await db
     .prepare(
-      `SELECT id, qso_id, from_callsign AS "from", to_callsign AS "to", body, sent_at
-       FROM messages WHERE id > ? ORDER BY id ${after === null ? "DESC" : "ASC"} LIMIT ?`,
+      `SELECT c.status, c.qso_id, m.id, m.from_callsign AS "from", m.to_callsign AS "to", m.body, m.sent_at
+       FROM cqs c JOIN messages m ON m.id = c.message_id WHERE c.id = ?`,
     )
-    .bind(after ?? 0, LOG_PAGE)
-    .all();
-  return { transmissions: after === null ? results.reverse() : results };
+    .bind(id)
+    .first<{ status: string; qso_id: number | null; from: string; sent_at: string }>();
+  if (!row) return null;
+  const { status, qso_id, ...message } = row;
+  return { id, caller: message.from, status, started_at: message.sent_at, qso_id, messages: [message] };
 }
 
-/** QSOs, newest first. Calls that were never answered are left out. */
-export async function listQsos(db: D1Database, before: number, now = new Date().toISOString()) {
+/** Everything on the air: open CQs, calls waiting for an answer and QSOs in progress. Newest first. */
+export async function listLive(db: D1Database, now = new Date().toISOString()) {
+  await closeExpired(db, now);
+  const [cqs, qsos] = await db.batch([
+    db
+      .prepare(
+        `SELECT c.id, s.callsign AS caller, c.created_at AS started_at
+         FROM cqs c JOIN stations s ON s.id = c.station_id WHERE c.status = 'open' ORDER BY c.id DESC LIMIT ?`,
+      )
+      .bind(LIVE_LIMIT),
+    db.prepare(`${SUMMARY} WHERE q.status IN ('calling', 'active') ORDER BY q.id DESC LIMIT ?`).bind(LIVE_LIMIT),
+  ]);
+  return { cqs: cqs?.results ?? [], qsos: qsos?.results ?? [] };
+}
+
+/** Finished QSOs, the last to end first, after a known one if given. Calls that just ran out are left out. */
+export async function listEnded(db: D1Database, before: number | null, now = new Date().toISOString()) {
   await closeExpired(db, now);
   const { results } = await db
     .prepare(
-      `SELECT q.id, a.callsign AS caller, b.callsign AS callee, q.status, q.started_at, q.ended_at, q.end_reason,
-              (SELECT COUNT(*) FROM messages WHERE qso_id = q.id) AS transmissions
-       FROM qsos q JOIN stations a ON a.id = q.caller_id JOIN stations b ON b.id = q.callee_id
-       WHERE q.id < ? AND ${CONNECTED} ORDER BY q.id DESC LIMIT ?`,
+      `${SUMMARY}
+       WHERE q.status = 'ended' AND q.end_reason <> 'call_expired'
+         AND (?1 IS NULL OR (q.ended_at, q.id) < (SELECT ended_at, id FROM qsos WHERE id = ?1))
+       ORDER BY q.ended_at DESC, q.id DESC LIMIT ?2`,
     )
     .bind(before, QSO_PAGE + 1)
     .all<{ id: number }>();

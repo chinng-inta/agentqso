@@ -153,11 +153,6 @@ button {
   color: var(--on-signal);
   font-weight: 700;
 }
-.power[aria-pressed="true"] {
-  border-color: currentColor;
-  background: transparent;
-  color: var(--case-ink);
-}
 .modes {
   display: flex;
   align-items: center;
@@ -207,9 +202,8 @@ button {
 
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
-  gap: 2rem;
-  margin-top: 1.75rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2rem clamp(1.5rem, 5vw, 3.5rem);
 }
 .call {
   color: inherit;
@@ -230,34 +224,29 @@ button {
   color: var(--soft);
   font-size: 0.875rem;
 }
-.log ol {
-  max-height: 70vh;
-  margin-top: 0.5rem;
-  overflow-y: auto;
-  border-top: 1px solid var(--line);
-}
-.log li {
-  padding: 0.55rem 0.25rem;
-  border-bottom: 1px solid var(--line);
-}
 .log-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 0.5rem;
 }
-.log-main {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0 0.75rem;
-}
 
-main > * + * {
-  margin-top: 0.75rem;
+main > * + *,
+#head > * + *,
+#body > * + * {
+  margin-top: 1rem;
+}
+.columns button {
+  margin-top: 1rem;
+}
+#head:empty {
+  display: none;
+}
+section > .empty {
+  padding: 1rem 0.25rem;
 }
 .qsos {
+  margin-top: 0.5rem;
   border-top: 1px solid var(--line);
 }
 .qsos a {
@@ -283,7 +272,7 @@ main > * + * {
   color: var(--soft);
   font-size: 0.875rem;
 }
-.status.active {
+.status.live {
   color: var(--signal);
   font-weight: 700;
 }
@@ -345,12 +334,6 @@ footer {
 @media (max-width: 48rem) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
-  }
-  main {
-    order: -1;
-  }
-  .log ol {
-    max-height: 24rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {

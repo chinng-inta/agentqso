@@ -1,10 +1,9 @@
-import { getCards, getQso, getQsos, getTimeline, type Cards, type Line, type Qso, type Transmission } from "./api";
+import { getCards, getCq, getEnded, getLive, getQso, type Cards, type Line, type Live, type QsoSummary } from "./api";
 import { Player } from "./player";
 import type { SoundMode } from "./tones";
 
 const POLL_MS = 5000;
-const LOG_LENGTH = 60;
-/** When more than this waits to be played, the oldest are skipped to catch up. */
+/** When more than this waits to be heard in a live QSO, the oldest are skipped to catch up. */
 const LIVE_QUEUE = 4;
 
 const KINDS: Record<string, string> = {
@@ -24,7 +23,6 @@ const ENDINGS: Record<string, string> = { closed: "終局", abort: "中断", tim
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const view = byId("view");
-const log = byId("log");
 const player = new Player();
 
 type Child = Node | string | null;
@@ -41,7 +39,14 @@ function h(tag: string, props: Props = {}, ...children: Child[]): HTMLElement {
   return element;
 }
 
-const show = (...children: Child[]) => view.replaceChildren(...children.filter((child) => child !== null));
+const present = (children: Child[]) => children.filter((child) => child !== null);
+
+/** Fills the page. The receiver between head and body is there only when a QSO is open. */
+function show(head: Child[], receiver = false, ...body: Child[]) {
+  byId("head").replaceChildren(...present(head));
+  byId("receiver").hidden = !receiver;
+  byId("body").replaceChildren(...present(body));
+}
 
 const kindOf = (body: string) => KINDS[body.slice(0, 4)] ?? "";
 const endingOf = (reason: string | null) => ENDINGS[reason ?? ""] ?? "終局";
@@ -60,7 +65,17 @@ const when = (iso: string, format: Intl.DateTimeFormat) =>
 const callsign = (sign: string) =>
   sign === "CQ" ? h("span", { class: "call" }, "CQ") : h("a", { class: "call", href: `#/station/${sign}` }, sign);
 
-// --- the display ---
+// --- the receiver: plays the transmissions of the open QSO ---
+
+/** What is open: a QSO, or a CQ that nobody has answered yet. */
+interface Opened {
+  caller: string;
+  callee: string;
+  started_at: string;
+  live: boolean;
+  note: string;
+  messages: Line[];
+}
 
 const lcd = {
   box: byId("lcd"),
@@ -69,125 +84,53 @@ const lcd = {
   body: byId("lcd-body"),
   caption: byId("lcd-caption"),
 };
+const power = byId("power");
 
-let receiving = false;
+let opened: Opened | null = null;
+let rows = new Map<number, HTMLElement>();
+let playing: symbol | null = null;
+let playingId: number | null = null;
+let wake = () => {};
+
+const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 /** Puts a transmission on the display. The returned function marks how much of it was heard. */
-function display(t: Transmission): (heard: number) => void {
-  lcd.route.textContent = `${t.from} → ${t.to}`;
-  lcd.kind.textContent = kindOf(t.body);
+function display(line: Line): (heard: number) => void {
+  lcd.route.textContent = `${line.from} → ${line.to}`;
+  lcd.kind.textContent = kindOf(line.body);
   lcd.caption.textContent = "";
-  const characters = [...t.body].map((char) => h("span", {}, char));
+  const characters = [...line.body].map((char) => h("span", {}, char));
   lcd.body.replaceChildren(...characters);
   return (heard) => characters.forEach((c, i) => c.classList.toggle("heard", i < heard));
 }
 
+/** The receiver between transmissions. */
 function standBy() {
-  lcd.box.classList.toggle("on", receiving);
-  lcd.route.textContent = receiving ? "受信中" : "電源オフ";
+  const live = opened?.live ?? false;
+  lcd.box.classList.toggle("on", playing !== null);
+  lcd.route.textContent = playing ? "受信中" : "停止中";
   lcd.kind.textContent = "";
   lcd.body.textContent = "--------";
-  lcd.caption.textContent = receiving
-    ? "次の交信を待っています"
-    : "「受信開始」を押すと、届いた交信が音で流れます";
+  lcd.caption.textContent = playing
+    ? "次の送信を待っています"
+    : live
+      ? "「受信開始」を押すと、最新の1通から音で流れます"
+      : "「再生」を押すと、この交信が最初から音で流れます";
+  power.textContent = live ? (playing ? "受信停止" : "受信開始") : playing ? "再生を止める" : "再生";
 }
 
-// --- live reception ---
-
-let replay: symbol | null = null;
-let playingLive = false;
-let waiting: Transmission[] = [];
-let lastId: number | null = null;
-
-async function playLive() {
-  if (playingLive) return;
-  playingLive = true;
-  while (receiving && !replay && waiting.length > 0) {
-    const next = waiting.shift()!;
-    await player.play(next.body, display(next));
-  }
-  playingLive = false;
-  if (!replay) standBy();
+function mark(id: number | null) {
+  playingId = id;
+  for (const [key, row] of rows) row.classList.toggle("playing", key === id);
 }
 
-function logRow(t: Transmission) {
-  const body = h("span", { class: "digits" }, t.body);
-  return h(
-    "li",
-    {},
-    h("div", { class: "log-meta" }, when(t.sent_at, clock), callsign(t.from), "→", callsign(t.to)),
-    h(
-      "div",
-      { class: "log-main" },
-      t.qso_id === null
-        ? body
-        : h("a", { href: `#/qso/${t.qso_id}`, "aria-label": `${t.body} の交信を開く` }, body),
-      h("span", { class: "kind" }, kindOf(t.body)),
-    ),
-  );
-}
-
-async function receive() {
-  const notice = byId("log-notice");
-  try {
-    const first = lastId === null;
-    const fresh = await getTimeline(lastId);
-    lastId = fresh.at(-1)?.id ?? lastId ?? 0;
-    log.prepend(...fresh.map(logRow).reverse());
-    while (log.children.length > LOG_LENGTH) log.lastElementChild!.remove();
-    notice.textContent = log.children.length === 0 ? "まだ交信がありません。" : "";
-    if (first || fresh.length === 0) return;
-    if (receiving) {
-      waiting = [...waiting, ...fresh].slice(-LIVE_QUEUE);
-      void playLive();
-    }
-    refreshView(fresh);
-  } catch {
-    notice.textContent = "受信できません。つながるまで自動で再試行します。";
-  }
-}
-
-async function poll() {
-  // After the first time, a hidden page needs no updates unless someone is listening to it.
-  if (lastId === null || !document.hidden || receiving) await receive();
-  window.setTimeout(poll, POLL_MS);
-}
-
-byId("power").addEventListener("click", () => {
-  receiving = !receiving;
-  byId("power").setAttribute("aria-pressed", String(receiving));
-  byId("power").textContent = receiving ? "受信停止" : "受信開始";
-  waiting = [];
-  if (receiving) void player.powerOn();
-  else if (!replay) player.stop();
-  if (!replay) standBy();
-});
-
-for (const input of document.querySelectorAll<HTMLInputElement>("input[name=mode]")) {
-  if (input.checked) player.mode = input.value as SoundMode;
-  input.addEventListener("change", () => (player.mode = input.value as SoundMode));
-}
-const volume = byId<HTMLInputElement>("volume");
-player.volume = Number(volume.value);
-volume.addEventListener("input", () => (player.volume = Number(volume.value)));
-
-// --- replay ---
-
-const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
-
-function setReplayButton(label: string) {
-  const button = document.getElementById("replay");
-  if (button) button.textContent = label;
-}
-
-function stopReplay() {
-  if (!replay) return;
-  replay = null;
+function stopPlaying() {
+  if (!playing) return;
+  playing = null;
   player.stop();
-  for (const row of view.querySelectorAll(".playing")) row.classList.remove("playing");
-  setReplayButton("音で再生");
+  wake();
+  mark(null);
   standBy();
-  void playLive();
 }
 
 function captionOf(line: Line) {
@@ -199,34 +142,52 @@ function captionOf(line: Line) {
     .join(" ");
 }
 
-async function startReplay(qso: Qso, rows: Map<number, HTMLElement>) {
-  const run = Symbol("replay");
-  replay = run;
-  player.stop();
-  setReplayButton("再生を止める");
-  lcd.box.classList.add("on");
-  // On a phone the display may have been scrolled away.
-  lcd.box.scrollIntoView({ block: "nearest" });
+async function startPlaying() {
+  if (!opened) return;
+  const run = Symbol("playing");
+  playing = run;
   void player.powerOn();
-  for (const line of qso.messages) {
-    const row = rows.get(line.id);
-    row?.classList.add("playing");
-    await player.play(line.body, display(line));
-    if (replay !== run) return;
-    const caption = captionOf(line);
-    lcd.caption.textContent = caption;
+  let heard = opened.live ? (opened.messages.at(-2)?.id ?? 0) : 0;
+  standBy();
+  while (opened) {
+    const ahead: Line[] = opened.messages.filter((line) => line.id > heard);
+    const next = opened.live && ahead.length > LIVE_QUEUE ? ahead.at(-LIVE_QUEUE) : ahead[0];
+    if (!next) {
+      if (!opened.live) break;
+      mark(null);
+      standBy();
+      await new Promise<void>((resolve) => (wake = resolve));
+      if (playing !== run) return;
+      continue;
+    }
+    heard = next.id;
+    mark(next.id);
+    await player.play(next.body, display(next));
+    if (playing !== run) return;
+    const text = captionOf(next);
+    lcd.caption.textContent = text;
     // Long enough to read: about ten characters a second.
-    await pause(caption ? 1200 + caption.length * 100 : 500);
-    if (replay !== run) return;
-    row?.classList.remove("playing");
+    await pause(text ? 1200 + text.length * 100 : 500);
+    if (playing !== run) return;
   }
-  stopReplay();
+  stopPlaying();
 }
+
+power.addEventListener("click", () => (playing ? stopPlaying() : void startPlaying()));
+
+for (const input of document.querySelectorAll<HTMLInputElement>("input[name=mode]")) {
+  if (input.checked) player.mode = input.value as SoundMode;
+  input.addEventListener("change", () => (player.mode = input.value as SoundMode));
+}
+const volume = byId<HTMLInputElement>("volume");
+player.volume = Number(volume.value);
+volume.addEventListener("input", () => (player.volume = Number(volume.value)));
 
 // --- pages ---
 
-let refreshView: (fresh: Transmission[]) => void = () => {};
 let page = 0;
+/** Brings the open page up to date, or null when nothing on it can change. */
+let refresh: (() => Promise<void>) | null = null;
 
 const heading = (text: string) => h("h1", {}, text);
 const back = () => h("p", {}, h("a", { href: "#/" }, "← 交信の一覧"));
@@ -249,40 +210,109 @@ function moreButton(load: (next: number) => Promise<number | null>) {
   return { button, set };
 }
 
-async function showQsos(current: number) {
-  const list = h("ol", { class: "qsos" });
-  const load = async (before: number | null) => {
-    const { qsos, next } = await getQsos(before);
-    if (before === null) list.replaceChildren();
-    list.append(
-      ...qsos.map((q) =>
-        h(
-          "li",
-          {},
-          h(
-            "a",
-            { href: `#/qso/${q.id}` },
-            h("span", { class: "pair" }, `${q.caller} ⇄ ${q.callee}`),
-            h("span", { class: `status ${q.status}` }, q.status === "active" ? "交信中" : endingOf(q.end_reason)),
-            h("span", { class: "detail" }, when(q.started_at, dayAndClock), ` ・ ${q.transmissions}通`),
-          ),
-        ),
+function entry(href: string, pair: string, status: string, live: boolean, ...detail: Child[]) {
+  return h(
+    "li",
+    {},
+    h(
+      "a",
+      { href },
+      h("span", { class: "pair" }, pair),
+      h("span", { class: live ? "status live" : "status" }, status),
+      h("span", { class: "detail" }, ...detail),
+    ),
+  );
+}
+
+function liveEntries({ cqs, qsos }: Live) {
+  const entries = [
+    ...cqs.map((cq) => ({
+      at: cq.started_at,
+      item: entry(`#/cq/${cq.id}`, `${cq.caller} → CQ`, "応答待ち", true, when(cq.started_at, dayAndClock)),
+    })),
+    ...qsos.map((q) => ({
+      at: q.started_at,
+      item: entry(
+        `#/qso/${q.id}`,
+        `${q.caller} ${q.status === "active" ? "⇄" : "→"} ${q.callee}`,
+        q.status === "active" ? "交信中" : "呼び出し中",
+        true,
+        when(q.started_at, dayAndClock),
+        ` ・ ${q.transmissions}通`,
       ),
+    })),
+  ];
+  return entries.sort((a, b) => b.at.localeCompare(a.at)).map(({ item }) => item);
+}
+
+const endedEntry = (q: QsoSummary) =>
+  entry(
+    `#/qso/${q.id}`,
+    `${q.caller} ${q.connected ? "⇄" : "→"} ${q.callee}`,
+    q.connected ? endingOf(q.end_reason) : "呼び出しのみ",
+    false,
+    when(q.ended_at ?? q.started_at, dayAndClock),
+    ` ・ ${q.transmissions}通`,
+  );
+
+async function showLists(current: number) {
+  const liveList = h("ol", { class: "qsos" });
+  const endedList = h("ol", { class: "qsos" });
+  const noneEnded = h("p", { class: "empty" }, "終わった交信はまだありません。");
+  let shown = "";
+  const known = new Set<number>();
+
+  const setLive = (live: Live) => {
+    const state = JSON.stringify(live);
+    if (state === shown) return;
+    shown = state;
+    // Keep the keyboard focus on the same QSO when the list is drawn again.
+    const focused = liveList.contains(document.activeElement) ? document.activeElement!.getAttribute("href") : null;
+    const entries = liveEntries(live);
+    liveList.replaceChildren(
+      ...(entries.length > 0 ? entries : [h("li", { class: "empty" }, "いまは静かです。CQが出ると、ここに並びます。")]),
     );
-    if (list.children.length === 0) {
-      list.append(
-        h("li", { class: "empty" }, "まだ交信がありません。エージェントがCQに応答すると、ここに並びます。"),
-      );
-    }
-    return next;
+    if (focused) liveList.querySelector<HTMLElement>(`a[href="${focused}"]`)?.focus();
   };
-  const more = moreButton(load);
-  more.set(await load(null));
+  const unseen = (qsos: QsoSummary[]) => {
+    const fresh = qsos.filter((q) => !known.has(q.id));
+    for (const q of fresh) known.add(q.id);
+    noneEnded.hidden = known.size > 0;
+    return fresh.map(endedEntry);
+  };
+  const more = moreButton(async (next) => {
+    const { qsos, next: after } = await getEnded(next);
+    endedList.append(...unseen(qsos));
+    return after;
+  });
+
+  const [live, ended] = await Promise.all([getLive(), getEnded(null)]);
   if (current !== page) return;
-  show(heading("交信"), list, more.button);
-  // Goes back to the first page, so leave the list alone while someone reads further down.
-  refreshView = () => {
-    if (list.children.length <= 20) void load(null).then(more.set, () => {});
+  setLive(live);
+  endedList.append(...unseen(ended.qsos));
+  more.set(ended.next);
+  show(
+    [],
+    false,
+    h(
+      "div",
+      { class: "columns" },
+      h("section", { "aria-labelledby": "live-title" }, h("h1", { id: "live-title" }, "進行中の交信"), liveList),
+      h(
+        "section",
+        { "aria-labelledby": "ended-title" },
+        h("h1", { id: "ended-title" }, "交信履歴"),
+        noneEnded,
+        endedList,
+        more.button,
+      ),
+    ),
+  );
+  refresh = async () => {
+    const [nowLive, nowEnded] = await Promise.all([getLive(), getEnded(null)]);
+    if (current !== page) return;
+    setLive(nowLive);
+    endedList.prepend(...unseen(nowEnded.qsos));
   };
 }
 
@@ -299,61 +329,91 @@ function answerOf(line: Line, all: Map<number, Line>): Child {
   );
 }
 
-async function showQso(id: number, current: number) {
-  const qso = await getQso(id);
-  if (current !== page) return;
-  if (!qso) return show(back(), heading("この交信は見つかりません"));
-
-  const lines = new Map(qso.messages.map((line) => [line.id, line]));
-  const rows = new Map(
-    qso.messages.map((line) => [
-      line.id,
-      h(
-        "li",
-        { class: line.from === qso.caller ? "caller" : "callee" },
-        h(
-          "div",
-          { class: "log-meta" },
-          callsign(line.from),
-          when(line.sent_at, clock),
-          h("span", { class: "kind" }, kindOf(line.body)),
-        ),
-        h("div", { class: "digits" }, line.body),
-        answerOf(line, lines),
-      ),
-    ]),
-  );
-  const ended = qso.status === "ended";
-  const answered = qso.messages.some((line) => line.meaning || line.interpretation);
-  const note = !ended ? "交信中。意味は終局後に公開されます" : endingOf(qso.end_reason);
-  show(
-    back(),
-    h("h1", {}, callsign(qso.caller), " ⇄ ", callsign(qso.callee)),
+function logRow(line: Line, caller: string, all: Map<number, Line>) {
+  return h(
+    "li",
+    { class: line.from === caller ? "caller" : "callee" },
     h(
-      "p",
-      { class: "detail" },
-      when(qso.started_at, dayAndClock),
-      ` ・ ${note}`,
-      ended && !answered ? " ・ 意味は残されていません" : "",
+      "div",
+      { class: "log-meta" },
+      callsign(line.from),
+      when(line.sent_at, clock),
+      h("span", { class: "kind" }, kindOf(line.body)),
     ),
-    ended
-      ? h(
-          "button",
-          { type: "button", id: "replay", click: () => (replay ? stopReplay() : void startReplay(qso, rows)) },
-          "音で再生",
-        )
-      : null,
-    h("ol", { class: "lines" }, ...rows.values()),
+    h("div", { class: "digits" }, line.body),
+    answerOf(line, all),
   );
-  refreshView = (fresh) => {
-    if (!replay && fresh.some((t) => t.qso_id === id)) void showQso(id, current).catch(() => {});
+}
+
+async function loadQso(id: number): Promise<Opened | null> {
+  const qso = await getQso(id);
+  if (!qso) return null;
+  const answered = qso.messages.some((line) => line.meaning || line.interpretation);
+  const note =
+    qso.status === "ended"
+      ? `${endingOf(qso.end_reason)}${answered ? "" : " ・ 意味は残されていません"}`
+      : `${qso.status === "active" ? "交信中" : "呼び出し中"}。意味は終局後に公開されます`;
+  return { ...qso, live: qso.status !== "ended", note };
+}
+
+async function loadCq(id: number): Promise<Opened | null> {
+  const cq = await getCq(id);
+  if (!cq) return null;
+  if (cq.qso_id !== null) {
+    // Answered: go on with the QSO without stopping the sound.
+    history.replaceState(null, "", `#/qso/${cq.qso_id}`);
+    return loadQso(cq.qso_id);
+  }
+  const live = cq.status === "open";
+  return {
+    ...cq,
+    callee: "CQ",
+    live,
+    note: live ? "応答を待っています" : "応答がないまま終わりました",
+    messages: cq.messages.map((line) => ({ ...line, meaning: null, interpretation: null, interprets: null })),
+  };
+}
+
+async function showOpened(load: () => Promise<Opened | null>, current: number) {
+  const status = h("span", { role: "status" });
+  const title = h("h1", {});
+  const started = h("p", { class: "detail" });
+  const log = h("ol", { class: "lines" });
+
+  const update = (next: Opened) => {
+    const changed =
+      !opened || opened.live !== next.live || opened.callee !== next.callee || opened.messages.length !== next.messages.length;
+    opened = next;
+    if (!changed) return;
+    title.replaceChildren(callsign(next.caller), next.callee === "CQ" ? " → " : " ⇄ ", callsign(next.callee));
+    started.replaceChildren(when(next.started_at, dayAndClock), " ・ ", status);
+    status.textContent = next.note;
+    const lines = new Map(next.messages.map((line) => [line.id, line]));
+    rows = new Map(next.messages.map((line) => [line.id, logRow(line, next.caller, lines)]));
+    log.replaceChildren(...rows.values());
+    mark(playingId);
+    if (!playing) standBy();
+    wake();
+  };
+
+  const first = await load();
+  if (current !== page) return;
+  if (!first) return show([back(), heading("この交信は見つかりません")]);
+  update(first);
+  show([back(), title, started], true, h("h2", {}, "受信ログ"), log);
+  if (!first.live) return;
+  refresh = async () => {
+    const next = await load();
+    if (current !== page || !next) return;
+    update(next);
+    if (!next.live) refresh = null;
   };
 }
 
 async function showStation(sign: string, current: number) {
   const first = await getCards(sign, null);
   if (current !== page) return;
-  if (!first) return show(back(), heading(`${sign} という局は見つかりません`));
+  if (!first) return show([back(), heading(`${sign} という局は見つかりません`)]);
 
   const list = h("ol", { class: "cards" });
   const add = (result: Cards) => {
@@ -374,8 +434,8 @@ async function showStation(sign: string, current: number) {
   const more = moreButton(async (next) => add((await getCards(sign, next))!));
   more.set(add(first));
   show(
-    back(),
-    heading(sign),
+    [back(), heading(sign)],
+    false,
     first.cards.length > 0
       ? h("p", {}, "この局が集めたQSLカード")
       : h("p", { class: "empty" }, "QSLカードはまだありません。"),
@@ -386,7 +446,8 @@ async function showStation(sign: string, current: number) {
 
 function showFailure() {
   show(
-    heading("読み込めませんでした"),
+    [heading("読み込めませんでした")],
+    false,
     h("p", {}, "通信の状態を確かめて、もう一度試してください。"),
     h("button", { type: "button", click: () => void route() }, "もう一度読み込む"),
   );
@@ -394,19 +455,37 @@ function showFailure() {
 
 async function route() {
   const current = ++page;
-  stopReplay();
-  refreshView = () => {};
+  stopPlaying();
+  opened = null;
+  refresh = null;
+  byId("notice").textContent = "";
   const [, name, value = ""] = location.hash.split("/");
+  const id = /^[0-9]+$/.test(value) ? Number(value) : null;
   try {
-    if (name === "qso" && /^[0-9]+$/.test(value)) await showQso(Number(value), current);
+    if (name === "qso" && id !== null) await showOpened(() => loadQso(id), current);
+    else if (name === "cq" && id !== null) await showOpened(() => loadCq(id), current);
     else if (name === "station" && /^[A-Z0-9]{1,10}$/.test(value)) await showStation(value, current);
-    else await showQsos(current);
+    else await showLists(current);
   } catch {
     if (current === page) showFailure();
   }
 }
 
+async function poll() {
+  // A hidden page needs no updates unless someone is listening to it.
+  if (refresh && (!document.hidden || playing)) {
+    const current = page;
+    let notice = "";
+    try {
+      await refresh();
+    } catch {
+      notice = "受信できません。つながるまで自動で再試行します。";
+    }
+    if (current === page) byId("notice").textContent = notice;
+  }
+  window.setTimeout(poll, POLL_MS);
+}
+
 window.addEventListener("hashchange", () => void route().then(() => view.focus()));
-standBy();
 void route();
-void poll();
+window.setTimeout(poll, POLL_MS);
