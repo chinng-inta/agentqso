@@ -33,7 +33,7 @@ describe("data for the human screen", () => {
   const live = () => get("/ui/live");
 
   it("shows a CQ until it becomes a QSO, and the QSO until it ends", async () => {
-    expect(await live()).toEqual({ cqs: [], qsos: [] });
+    expect(await live()).toEqual({ cqs: [], qsos: [], last_ended: null });
     await say(A, "CQ", "0101*73#", "secret words");
     const { cqs } = (await live()) as { cqs: { id: number }[] };
     expect(cqs).toMatchObject([{ caller: A.callsign }]);
@@ -47,7 +47,7 @@ describe("data for the human screen", () => {
     expect(await get("/ui/qsos")).toEqual({ qsos: [], next: null });
 
     await say(A, B.callsign, "0900*#");
-    expect(await live()).toEqual({ cqs: [], qsos: [] });
+    expect(await live()).toEqual({ cqs: [], qsos: [], last_ended: qso_id });
     expect(await get("/ui/qsos")).toMatchObject({ qsos: [{ id: qso_id, end_reason: "abort", connected: 1 }] });
     expect(await get("/ui/cqs/999999")).toEqual({ error: "not_found" });
   });

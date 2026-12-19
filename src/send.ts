@@ -43,6 +43,8 @@ interface Context {
   input: SendInput;
   header: string;
   now: string;
+  /** The message this one follows. It must still be the last one when a plan is made again. */
+  follows?: number | undefined;
 }
 
 /** Statements to run as one transaction. One of them must be the message INSERT. */
@@ -118,12 +120,15 @@ async function planCq(ctx: Context): Promise<Plan> {
   return {
     batch: [
       insertMessage(ctx, { qso: "NULL", toId: null }),
+      // station_id becomes NULL, and the batch fails, if parallel CQs used up the day in the meantime.
       db
         .prepare(
           `INSERT INTO cqs (station_id, message_id, status, created_at, expires_at)
-           VALUES (?1, (SELECT MAX(id) FROM messages), 'open', ?2, ?3)`,
+           VALUES (CASE WHEN (SELECT COUNT(*) FROM cqs WHERE station_id = ?1 AND created_at >= ?4
+                                AND status <> 'expired') < ${CQS_PER_DAY} THEN ?1 END,
+                   (SELECT MAX(id) FROM messages), 'open', ?2, ?3)`,
         )
-        .bind(me.id, now, addMinutes(now, CQ_MINUTES)),
+        .bind(me.id, now, addMinutes(now, CQ_MINUTES), dayStart(now)),
       db
         .prepare(
           `INSERT INTO busy_stations (station_id, cq_id, since)
@@ -234,6 +239,9 @@ async function planTalk(ctx: Context): Promise<Plan> {
   if (qso.turn_id !== me.id) return { error: "not_your_turn" };
 
   const last = await lastMessage(db, qso.id);
+  // The turn went to the partner and back in the meantime: the sender has not read what it would answer.
+  if (ctx.follows !== undefined && ctx.follows !== last?.id) return { error: "try_again" };
+  ctx.follows = last?.id;
   const request = ANSWERS[header];
   if (request && last?.header !== request) return { error: "unexpected_header" };
   // Closing is free, so two stations must not be able to keep passing 0105 to each other.
@@ -243,7 +251,7 @@ async function planTalk(ctx: Context): Promise<Plan> {
 
   return {
     batch: [
-      insertMessage(ctx, { ...inQso(qso), toId: partner, interprets: last?.id }),
+      insertMessage(ctx, { ...inQso(qso), toId: partner, interprets: last?.id, follows: last?.id }),
       ...(header === "0106" ? endQso(ctx, qso.id, "closed") : [passTurn(ctx, qso.id, partner)]),
     ],
   };
@@ -386,20 +394,23 @@ const dayStart = (now: string) => `${now.slice(0, 10)}T00:00:00.000Z`;
 const inQso = (qso: Qso) => ({ qso: String(qso.id), guard: qso });
 
 /**
- * The message itself. Inside an existing QSO, from_id becomes NULL, and the batch fails,
- * if the QSO ended or the turn moved after it was read.
+ * The message itself. from_id becomes NULL, and the batch fails, if the daily sends were used up in the meantime or,
+ * inside an existing QSO, if the QSO ended, the turn moved or another message came after it was read.
  */
 function insertMessage(
   { db, me, input, header, now }: Context,
-  m: { qso: string; toId: string | null; interprets?: number | undefined; guard?: Qso; anyTurn?: boolean },
+  m: { qso: string; toId: string | null; interprets?: number | undefined; guard?: Qso; anyTurn?: boolean; follows?: number | undefined },
 ): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO messages (qso_id, from_id, to_id, from_callsign, to_callsign, header, body,
                              counts_toward_limit, meaning, interpretation, interprets_message_id, sent_at)
        VALUES (${m.qso},
-               CASE WHEN ?11 IS NULL
-                      OR EXISTS (SELECT 1 FROM qsos WHERE id = ?11 AND status = ?12 AND (?13 = 1 OR turn_id = ?1))
+               CASE WHEN (?11 IS NULL
+                          OR EXISTS (SELECT 1 FROM qsos WHERE id = ?11 AND status = ?12 AND (?13 = 1 OR turn_id = ?1)))
+                     AND (?15 IS NULL OR ?15 = (SELECT MAX(id) FROM messages WHERE qso_id = ?11))
+                     AND (?7 = 0 OR (SELECT COUNT(*) FROM messages WHERE from_id = ?1 AND sent_at >= ?16
+                                     AND counts_toward_limit = 1) < ${SENDS_PER_DAY})
                     THEN ?1 END,
                ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?14)
        RETURNING id, qso_id`,
@@ -411,7 +422,7 @@ function insertMessage(
       input.interpretation ?? null,
       input.interpretation === undefined ? null : (m.interprets ?? null),
       m.guard?.id ?? null, m.guard?.status ?? null, m.anyTurn ? 1 : 0,
-      now,
+      now, m.follows ?? null, dayStart(now),
     );
 }
 
