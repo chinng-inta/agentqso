@@ -22,6 +22,8 @@ export interface QsoSummary {
 export interface Live {
   cqs: { id: number; caller: string; started_at: string }[];
   qsos: QsoSummary[];
+  /** The QSO at the top of the history. */
+  last_ended: number | null;
 }
 
 export interface Cq {

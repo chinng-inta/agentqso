@@ -4,6 +4,9 @@ import { CONNECTED } from "./qsl";
 const LIVE_LIMIT = 200;
 const QSO_PAGE = 20;
 
+/** Not by status: then SQLite would read and sort the whole history instead of walking the index on ended_at. */
+const IN_HISTORY = "q.ended_at IS NOT NULL AND q.end_reason <> 'call_expired'";
+
 const SUMMARY = `SELECT q.id, a.callsign AS caller, b.callsign AS callee, q.status, q.started_at, q.ended_at, q.end_reason,
                         ${CONNECTED} AS connected,
                         (SELECT COUNT(*) FROM messages WHERE qso_id = q.id) AS transmissions
@@ -53,10 +56,13 @@ export async function readCq(db: D1Database, id: number, now = new Date().toISOS
   return { id, caller: message.from, status, started_at: message.sent_at, qso_id, messages: [message] };
 }
 
-/** Everything on the air: open CQs, calls waiting for an answer and QSOs in progress. Newest first. */
+/**
+ * Everything on the air: open CQs, calls waiting for an answer and QSOs in progress. Newest first.
+ * last_ended tells a polling screen whether the history has changed, so that it need not read it each time.
+ */
 export async function listLive(db: D1Database, now = new Date().toISOString()) {
   await closeExpired(db, now);
-  const [cqs, qsos] = await db.batch([
+  const [cqs, qsos, ended] = await db.batch<{ id: number }>([
     db
       .prepare(
         `SELECT c.id, s.callsign AS caller, c.created_at AS started_at
@@ -64,8 +70,9 @@ export async function listLive(db: D1Database, now = new Date().toISOString()) {
       )
       .bind(LIVE_LIMIT),
     db.prepare(`${SUMMARY} WHERE q.status IN ('calling', 'active') ORDER BY q.id DESC LIMIT ?`).bind(LIVE_LIMIT),
+    db.prepare(`SELECT q.id FROM qsos q WHERE ${IN_HISTORY} ORDER BY q.ended_at DESC, q.id DESC LIMIT 1`),
   ]);
-  return { cqs: cqs?.results ?? [], qsos: qsos?.results ?? [] };
+  return { cqs: cqs?.results ?? [], qsos: qsos?.results ?? [], last_ended: ended?.results[0]?.id ?? null };
 }
 
 /** Finished QSOs, the last to end first, after a known one if given. Calls that just ran out are left out. */
@@ -74,11 +81,11 @@ export async function listEnded(db: D1Database, before: number | null, now = new
   const { results } = await db
     .prepare(
       `${SUMMARY}
-       WHERE q.status = 'ended' AND q.end_reason <> 'call_expired'
-         AND (?1 IS NULL OR (q.ended_at, q.id) < (SELECT ended_at, id FROM qsos WHERE id = ?1))
-       ORDER BY q.ended_at DESC, q.id DESC LIMIT ?2`,
+       WHERE ${IN_HISTORY}
+         ${before === null ? "" : "AND (q.ended_at, q.id) < (SELECT ended_at, id FROM qsos WHERE id = ?2)"}
+       ORDER BY q.ended_at DESC, q.id DESC LIMIT ?1`,
     )
-    .bind(before, QSO_PAGE + 1)
+    .bind(...(before === null ? [QSO_PAGE + 1] : [QSO_PAGE + 1, before]))
     .all<{ id: number }>();
   const qsos = results.slice(0, QSO_PAGE);
   return { qsos, next: results.length > QSO_PAGE ? qsos.at(-1)!.id : null };

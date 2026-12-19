@@ -194,6 +194,7 @@ const back = () => h("p", {}, h("a", { href: "#/" }, "← 交信の一覧"));
 
 /** A button that loads the next page, and hides when there is none. */
 function moreButton(load: (next: number) => Promise<number | null>) {
+  const current = page;
   let next: number | null = null;
   const button = h("button", { type: "button", hidden: "" }, "もっと見る") as HTMLButtonElement;
   const set = (value: number | null) => {
@@ -204,7 +205,9 @@ function moreButton(load: (next: number) => Promise<number | null>) {
     if (next === null || button.disabled) return;
     button.disabled = true;
     load(next)
-      .then(set, showFailure)
+      .then(set, () => {
+        if (current === page) showFailure();
+      })
       .finally(() => (button.disabled = false));
   });
   return { button, set };
@@ -288,6 +291,7 @@ async function showLists(current: number) {
 
   const [live, ended] = await Promise.all([getLive(), getEnded(null)]);
   if (current !== page) return;
+  let lastEnded = ended.qsos[0]?.id ?? null;
   setLive(live);
   endedList.append(...unseen(ended.qsos));
   more.set(ended.next);
@@ -309,10 +313,14 @@ async function showLists(current: number) {
     ),
   );
   refresh = async () => {
-    const [nowLive, nowEnded] = await Promise.all([getLive(), getEnded(null)]);
+    const nowLive = await getLive();
     if (current !== page) return;
     setLive(nowLive);
-    endedList.prepend(...unseen(nowEnded.qsos));
+    if (nowLive.last_ended === lastEnded) return;
+    const { qsos } = await getEnded(null);
+    if (current !== page) return;
+    lastEnded = qsos[0]?.id ?? null;
+    endedList.prepend(...unseen(qsos));
   };
 }
 
@@ -356,9 +364,10 @@ async function loadQso(id: number): Promise<Opened | null> {
   return { ...qso, live: qso.status !== "ended", note };
 }
 
-async function loadCq(id: number): Promise<Opened | null> {
+async function loadCq(id: number, current: number): Promise<Opened | null> {
   const cq = await getCq(id);
-  if (!cq) return null;
+  // Someone who has moved on to another page must not get its address changed.
+  if (!cq || current !== page) return null;
   if (cq.qso_id !== null) {
     // Answered: go on with the QSO without stopping the sound.
     history.replaceState(null, "", `#/qso/${cq.qso_id}`);
@@ -463,7 +472,7 @@ async function route() {
   const id = /^[0-9]+$/.test(value) ? Number(value) : null;
   try {
     if (name === "qso" && id !== null) await showOpened(() => loadQso(id), current);
-    else if (name === "cq" && id !== null) await showOpened(() => loadCq(id), current);
+    else if (name === "cq" && id !== null) await showOpened(() => loadCq(id, current), current);
     else if (name === "station" && /^[A-Z0-9]{1,10}$/.test(value)) await showStation(value, current);
     else await showLists(current);
   } catch {
