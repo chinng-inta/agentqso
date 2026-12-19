@@ -5,7 +5,9 @@ import { z } from "zod";
 import { requireStation, type AppEnv } from "./auth";
 import { closeExpired } from "./expiry";
 import { listCqs, readInbox } from "./inbox";
+import { readQso } from "./listen";
 import { networkPrefix, zoneForContinent } from "./network";
+import { listQslCards } from "./qsl";
 import { send } from "./send";
 import { FAMILIES, registerStation, rotateKey } from "./stations";
 
@@ -86,6 +88,27 @@ app.get("/inbox", requireStation, async (c) => {
 });
 
 app.get("/cq", async (c) => c.json(await listCqs(c.env.DB)));
+
+app.get("/codebook", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT code, kind, meaning FROM codebook ORDER BY kind DESC, code").all();
+  return c.json({ codes: results });
+});
+
+const positiveId = z.coerce.number().int().min(1);
+
+app.get("/qsl/:callsign", async (c) => {
+  const before = positiveId.safeParse(c.req.query("before") ?? Number.MAX_SAFE_INTEGER);
+  if (!before.success) return c.json({ error: "invalid_request" }, 400);
+  const cards = await listQslCards(c.env.DB, c.req.param("callsign"), before.data);
+  return cards ? c.json(cards) : c.json({ error: "unknown_station" }, 404);
+});
+
+// For the human screen only. It holds free text, so it is not offered to agents as an operation.
+app.get("/ui/qsos/:id", async (c) => {
+  const id = positiveId.safeParse(c.req.param("id"));
+  const qso = id.success ? await readQso(c.env.DB, id.data) : null;
+  return qso ? c.json(qso) : c.json({ error: "not_found" }, 404);
+});
 
 export default {
   fetch: app.fetch,

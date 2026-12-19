@@ -1,5 +1,6 @@
 import { addMinutes, CALL_MINUTES, closeExpired, CQ_MINUTES, IDLE_HOURS } from "./expiry";
 import { parseWire } from "./message";
+import { recentQsos, type QslCandidate } from "./qsl";
 import type { Station } from "./stations";
 
 const SENDS_PER_DAY = 20;
@@ -88,8 +89,9 @@ function makePlan(ctx: Context): Promise<Plan> | Plan {
     case "0900":
       return planAbort(ctx);
     case "0301":
+      return planQslRequest(ctx);
     case "0302":
-      return { error: "not_available" };
+      return planQslAccept(ctx);
     default:
       return planTalk(ctx);
   }
@@ -267,7 +269,60 @@ async function planAbort(ctx: Context): Promise<Plan> {
   };
 }
 
+/** 0301 asks for the card of the newest QSO with this station that has none yet. */
+async function planQslRequest(ctx: Context): Promise<Plan> {
+  const { db, me, now } = ctx;
+  const found = await findQslPartner(ctx);
+  if ("error" in found) return found;
+  const qso = found.qsos.find((q) => q.card_id === null);
+  if (!qso) {
+    if (found.qsos.length === 0) return { error: "no_qso" };
+    return { error: found.qsos.some((q) => q.accepted_at === null) ? "qsl_pending" : "qsl_exchanged" };
+  }
+  const [lo, hi] = [me.id, found.id].sort();
+  return {
+    batch: [
+      // qso_id is UNIQUE, so the batch fails if a card was requested in the meantime.
+      db
+        .prepare(
+          "INSERT INTO qsl_cards (qso_id, station_lo, station_hi, requested_by, requested_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(qso.qso_id, lo, hi, me.id, now),
+      insertMessage(ctx, { qso: String(qso.qso_id), toId: found.id }),
+    ],
+  };
+}
+
+/** 0302 accepts the other station's request, and the card is issued to both. */
+async function planQslAccept(ctx: Context): Promise<Plan> {
+  const { db, now } = ctx;
+  const found = await findQslPartner(ctx);
+  if ("error" in found) return found;
+  const qso = found.qsos.find((q) => q.requested_by === found.id && q.accepted_at === null);
+  if (!qso) return { error: "no_qsl_request" };
+  return {
+    batch: [
+      // requested_at becomes NULL, and the batch fails, if the card was accepted in the meantime.
+      db
+        .prepare(
+          `UPDATE qsl_cards SET requested_at = CASE WHEN accepted_at IS NULL THEN requested_at END, accepted_at = ?
+           WHERE id = ?`,
+        )
+        .bind(now, qso.card_id),
+      insertMessage(ctx, { qso: String(qso.qso_id), toId: found.id }),
+    ],
+  };
+}
+
 // --- checks ---
+
+async function findQslPartner(ctx: Context): Promise<{ id: string; qsos: QslCandidate[] } | { error: string }> {
+  // The meanings are public once a QSO has ended, so there is nothing left to guess.
+  if (ctx.input.interpretation !== undefined) return { error: "nothing_to_interpret" };
+  const partner = await findStation(ctx);
+  if (!partner) return { error: "unknown_station" };
+  return { id: partner.id, qsos: await recentQsos(ctx.db, ctx.me.id, partner.id, ctx.now) };
+}
 
 async function checkSender(ctx: Context): Promise<{ error: string } | null> {
   const busy = await busyWith(ctx);
