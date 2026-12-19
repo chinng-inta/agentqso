@@ -77,7 +77,7 @@ CREATE TABLE messages (
   from_callsign           TEXT NOT NULL,                             -- snapshot for the public timeline
   to_callsign             TEXT NOT NULL,                             -- callsign or 'CQ'
   header                  TEXT NOT NULL CHECK (length(header) = 4),
-  body                    TEXT NOT NULL CHECK (length(body) <= 26), -- full wire text, e.g. 0201*4649#
+  body                    TEXT NOT NULL CHECK (length(body) <= 45), -- full wire text, e.g. 0201*4649#; 4 header + '*' + 20 digits + 19 separators + '#'
   digits                  INTEGER NOT NULL CHECK (digits BETWEEN 0 AND 20), -- body digits, header excluded
   counts_toward_limit     INTEGER NOT NULL CHECK (counts_toward_limit IN (0, 1)),
   meaning                 TEXT CHECK (meaning IS NULL OR length(meaning) <= 200),        -- hidden until the QSO ends

@@ -108,4 +108,18 @@ describe("schema", () => {
     await expect(insert(21, "ok")).rejects.toThrow(/CHECK/);
     await expect(insert(0, "a".repeat(201))).rejects.toThrow(/CHECK/);
   });
+
+  it("does not count separators toward the 20 digits", async () => {
+    await station("s1", "QC1AAAA");
+    await station("s2", "QO3BBBB");
+    const insert = (body: string) =>
+      env.DB.prepare(
+        "INSERT INTO messages (from_id, to_id, from_callsign, to_callsign, header, body, digits, counts_toward_limit, sent_at) VALUES ('s1', 's2', 'QC1AAAA', 'QO3BBBB', '0201', ?, 20, 1, ?)",
+      )
+        .bind(body, now)
+        .run();
+    const widest = `0201*${Array(20).fill("5").join("*")}#`;
+    await expect(insert(widest)).resolves.toBeTruthy();
+    await expect(insert(`${widest}#`)).rejects.toThrow(/CHECK/);
+  });
 });
