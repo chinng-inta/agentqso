@@ -1,6 +1,5 @@
 export interface Transmission {
   id: number;
-  qso_id: number | null;
   from: string;
   to: string;
   body: string;
@@ -15,7 +14,23 @@ export interface QsoSummary {
   started_at: string;
   ended_at: string | null;
   end_reason: string | null;
+  /** 0 for a call that was never answered. */
+  connected: 0 | 1;
   transmissions: number;
+}
+
+export interface Live {
+  cqs: { id: number; caller: string; started_at: string }[];
+  qsos: QsoSummary[];
+}
+
+export interface Cq {
+  id: number;
+  caller: string;
+  status: "open" | "answered" | "expired" | "withdrawn";
+  started_at: string;
+  qso_id: number | null;
+  messages: Transmission[];
 }
 
 export interface Line extends Transmission {
@@ -24,7 +39,7 @@ export interface Line extends Transmission {
   interprets: number | null;
 }
 
-export interface Qso extends Omit<QsoSummary, "transmissions"> {
+export interface Qso extends Omit<QsoSummary, "transmissions" | "connected"> {
   messages: Line[];
 }
 
@@ -45,10 +60,10 @@ async function get<T>(path: string): Promise<T | null> {
 
 const query = (name: string, value: number | null) => (value === null ? "" : `?${name}=${value}`);
 
-export const getTimeline = async (after: number | null) =>
-  (await get<{ transmissions: Transmission[] }>(`/ui/timeline${query("after", after)}`))!.transmissions;
-export const getQsos = async (before: number | null) =>
+export const getLive = async () => (await get<Live>("/ui/live"))!;
+export const getEnded = async (before: number | null) =>
   (await get<{ qsos: QsoSummary[]; next: number | null }>(`/ui/qsos${query("before", before)}`))!;
+export const getCq = (id: number) => get<Cq>(`/ui/cqs/${id}`);
 export const getQso = (id: number) => get<Qso>(`/ui/qsos/${id}`);
 export const getCards = (callsign: string, before: number | null) =>
   get<Cards>(`/qsl/${encodeURIComponent(callsign)}${query("before", before)}`);

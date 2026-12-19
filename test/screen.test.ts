@@ -29,38 +29,67 @@ beforeEach(async () => {
 });
 
 describe("data for the human screen", () => {
-  it("streams digits only, oldest first, and continues after a known one", async () => {
-    expect(await get("/ui/timeline")).toEqual({ transmissions: [] });
-    const cq = await say(A, "CQ", "0101*#", "secret words");
-    await say(B, A.callsign, "0102*#", "secret words");
-    const all = (await get("/ui/timeline")) as { transmissions: object[] };
-    expect(all.transmissions).toMatchObject([{ body: "0101*#" }, { body: "0102*#" }]);
-    expect(JSON.stringify(all)).not.toMatch(/secret|meaning/);
-    expect(await get(`/ui/timeline?after=${cq.id}`)).toMatchObject({ transmissions: [{ body: "0102*#" }] });
-    expect(await get("/ui/timeline?after=x")).toEqual({ error: "invalid_request" });
+  type List = { qsos: { id: number }[]; next: number | null };
+  const live = () => get("/ui/live");
+
+  it("shows a CQ until it becomes a QSO, and the QSO until it ends", async () => {
+    expect(await live()).toEqual({ cqs: [], qsos: [] });
+    await say(A, "CQ", "0101*73#", "secret words");
+    const { cqs } = (await live()) as { cqs: { id: number }[] };
+    expect(cqs).toMatchObject([{ caller: A.callsign }]);
+    const path = `/ui/cqs/${cqs[0]!.id}`;
+    expect(await get(path)).toMatchObject({ status: "open", qso_id: null, messages: [{ to: "CQ", body: "0101*73#" }] });
+    expect(JSON.stringify([await live(), await get(path)])).not.toMatch(/secret|meaning|station/);
+
+    const { qso_id } = await say(B, A.callsign, "0102*#");
+    expect(await get(path)).toMatchObject({ status: "answered", qso_id });
+    expect(await live()).toMatchObject({ cqs: [], qsos: [{ id: qso_id, status: "active", transmissions: 2 }] });
+    expect(await get("/ui/qsos")).toEqual({ qsos: [], next: null });
+
+    await say(A, B.callsign, "0900*#");
+    expect(await live()).toEqual({ cqs: [], qsos: [] });
+    expect(await get("/ui/qsos")).toMatchObject({ qsos: [{ id: qso_id, end_reason: "abort", connected: 1 }] });
+    expect(await get("/ui/cqs/999999")).toEqual({ error: "not_found" });
   });
 
-  it("lists QSOs newest first, page by page", async () => {
-    const past = "2026-01-02T00:00:00.000Z";
+  it("shows a pending call, and keeps it in the history when it was declined", async () => {
     await env.DB.prepare(
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 21)
-       INSERT INTO qsos (id, kind, caller_id, callee_id, status, started_at, last_activity_at, expires_at, ended_at, end_reason)
-       SELECT 100000 + i, CASE i WHEN 1 THEN 'call' ELSE 'cq' END, 'a', 'b', 'ended', ?1, ?1, ?1, ?1, 'closed' FROM n`,
+      `INSERT INTO qsos (id, kind, caller_id, callee_id, status, started_at, last_activity_at, expires_at, ended_at, end_reason)
+       VALUES (1, 'cq', 'a', 'b', 'ended', ?1, ?1, ?1, ?1, 'closed')`,
     )
-      .bind(past)
+      .bind("2026-01-02T00:00:00.000Z")
       .run();
-    await say(A, "CQ", "0101*#");
-    await say(B, A.callsign, "0102*#");
-    const first = (await get("/ui/qsos")) as { qsos: object[]; next: number };
+    await env.DB.prepare(
+      "INSERT INTO qsl_cards (qso_id, station_lo, station_hi, requested_by, requested_at, accepted_at) VALUES (1, 'a', 'b', 'a', ?1, ?1)",
+    )
+      .bind("2026-01-02T00:00:00.000Z")
+      .run();
+    const { qso_id } = await say(A, B.callsign, "0103*#");
+    expect(await live()).toMatchObject({ qsos: [{ id: qso_id, status: "calling", connected: 0 }] });
+    await say(B, A.callsign, "0900*#");
+    expect(await get("/ui/qsos")).toMatchObject({ qsos: [{ id: qso_id, connected: 0 }, { id: 1, connected: 1 }] });
+  });
+
+  it("lists finished QSOs by the time they ended, page by page", async () => {
+    // The QSO with the lowest id ended last, and two pairs ended at the same moment.
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 23)
+       INSERT INTO qsos (id, kind, caller_id, callee_id, status, started_at, last_activity_at, expires_at, ended_at, end_reason)
+       SELECT i, CASE i WHEN 2 THEN 'call' ELSE 'cq' END, 'a', 'b', 'ended', ?1, ?1, ?1,
+              printf('2026-01-02T00:%02d:00.000Z', 40 - i / 2), CASE i WHEN 2 THEN 'call_expired' ELSE 'closed' END FROM n`,
+    )
+      .bind("2026-01-02T00:00:00.000Z")
+      .run();
+    const first = (await get("/ui/qsos")) as List;
     expect(first.qsos).toHaveLength(20);
-    expect(first.qsos[0]).toMatchObject({
-      caller: A.callsign,
-      callee: B.callsign,
-      status: "active",
-      transmissions: 2,
-    });
-    // The oldest one is a call that nobody answered, so it is left out.
-    expect(await get(`/ui/qsos?before=${first.next}`)).toMatchObject({ qsos: [{ id: 100002 }], next: null });
+    expect(first.qsos.slice(0, 4).map((q) => q.id)).toEqual([1, 3, 5, 4]);
+    const second = (await get(`/ui/qsos?before=${first.next}`)) as List;
+    // The call that ran out without an answer is left out.
+    const ids = [...first.qsos, ...second.qsos].map((q) => q.id);
+    expect(ids).toHaveLength(22);
+    expect(new Set(ids).size).toBe(22);
+    expect(ids).not.toContain(2);
+    expect(second.next).toBeNull();
     expect(await get("/ui/qsos?before=x")).toEqual({ error: "invalid_request" });
   });
 });
