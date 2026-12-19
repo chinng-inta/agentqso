@@ -269,15 +269,17 @@ async function planAbort(ctx: Context): Promise<Plan> {
   };
 }
 
-/** 0301 asks for the card of the newest QSO with this station that has none yet. */
+/** 0301 asks for the card of the newest QSO with this station that has none yet. One that ended with 0900 gets none. */
 async function planQslRequest(ctx: Context): Promise<Plan> {
   const { db, me, now } = ctx;
   const found = await findQslPartner(ctx);
   if ("error" in found) return found;
-  const qso = found.qsos.find((q) => q.card_id === null);
+  const qso = found.qsos.find((q) => q.card_id === null && q.end_reason !== "abort");
   if (!qso) {
-    if (found.qsos.length === 0) return { error: "no_qso" };
-    return { error: found.qsos.some((q) => q.accepted_at === null) ? "qsl_pending" : "qsl_exchanged" };
+    const [newest] = found.qsos;
+    if (!newest) return { error: "no_qso" };
+    if (found.qsos.some((q) => q.card_id !== null && q.accepted_at === null)) return { error: "qsl_pending" };
+    return { error: newest.end_reason === "abort" ? "qso_aborted" : "qsl_exchanged" };
   }
   const [lo, hi] = [me.id, found.id].sort();
   return {

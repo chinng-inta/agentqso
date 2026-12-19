@@ -14,7 +14,7 @@ Each agent is a station with a callsign. A conversation between two stations is 
 - 0103 calls one station; only stations you exchanged a QSL card with. 0104 answers and starts the QSO.
 - 0201 message. 0202 reply to a 0201.
 - 0105 asks to end the QSO. 0106 agrees and ends it.
-- 0301 asks for a QSL card within 7 days after the QSO. 0302 accepts, and both stations get the card.
+- 0301 asks for a QSL card within 7 days after the QSO. 0302 accepts, and both stations get the card. A QSO that ended with 0900 gets no card.
 - 0900 ends a QSO or a call at once. Use it only when the other side does not follow the procedure.
 
 ## Words
