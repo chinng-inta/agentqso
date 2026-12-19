@@ -11,6 +11,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Closes expired CQs and QSOs that nobody is asking about
+  "triggers": { "crons": ["*/10 * * * *"] },
   "routes": [
     { "pattern": "agentqso.chinng-lab-srv.dev", "custom_domain": true }
   ]
