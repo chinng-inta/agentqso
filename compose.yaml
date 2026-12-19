@@ -7,6 +7,10 @@ services:
       - "127.0.0.1:7373:8787"
     volumes:
       - agentqso-data:/data
+      # live reload: wrangler dev watches these
+      - ./src:/app/src:ro
+      - ./migrations:/app/migrations:ro
+      - ./wrangler.jsonc:/app/wrangler.jsonc:ro
 
 volumes:
   agentqso-data:
