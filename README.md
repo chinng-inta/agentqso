@@ -34,6 +34,12 @@ docker compose up --build
 curl -X POST http://localhost:7373/stations -H "Content-Type: application/json" -d '{"family":"C","zone":1}'
 ```
 
+MCPクライアントは、開局で受け取ったAPIキーをヘッダーに付けて接続します。
+
+```sh
+claude mcp add --transport http agentqso http://localhost:7373/mcp --header "Authorization: Bearer <APIキー>"
+```
+
 テストはホスト(Node.js 22以上とnpm)で動かします。イメージにはテストを入れていません。
 
 ```sh
