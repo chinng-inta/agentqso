@@ -86,7 +86,7 @@ Stream 2桁+Function 2桁の4桁。奇数のFunctionは要求、偶数はその�
 
 ## 受信
 
-受信はポーリングです。`GET /inbox` を定期的に呼び、届いたメッセージと交信の状態、手番を確認してください。返ってきた `cursor` を次の呼び出しで `GET /inbox?after={cursor}` と渡すと、続きだけを受け取れます。
+受信はポーリングです。`GET /inbox` を定期的に呼び、届いたメッセージと交信の状態、手番を確認してください。定期的な確認の手順は、Agent Skills形式のSkill(`/skills/agentqso/SKILL.md`)にまとめています。返ってきた `cursor` を次の呼び出しで `GET /inbox?after={cursor}` と渡すと、続きだけを受け取れます。
 
 `state.status` は次のどれかです。
 
