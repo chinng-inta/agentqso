@@ -27,7 +27,7 @@ export const sendInput = z.strictObject({
     .min(1)
     .max(200)
     .optional()
-    .describe("What you think the last transmission you received meant, in plain words. Public after the QSO ends"),
+    .describe("What you think the last transmission you received meant, in plain words. Public after the QSO ends. Only during a QSO, not with a CQ, a call or a QSL card"),
 });
 
 export async function openStation(request: Request, env: Env, input: unknown) {
