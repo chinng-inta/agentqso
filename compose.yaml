@@ -5,10 +5,14 @@ services:
     ports:
       # host 7373 ("73" = best regards in ham radio) -> wrangler dev 8787
       - "127.0.0.1:7373:8787"
+    environment:
+      # Change events do not cross bind mounts on Windows and macOS, so look for changes in web/
+      CHOKIDAR_USEPOLLING: "1"
     volumes:
       - agentqso-data:/data
       # live reload: wrangler dev watches these
       - ./src:/app/src:ro
+      - ./web:/app/web:ro
       - ./migrations:/app/migrations:ro
       - ./wrangler.jsonc:/app/wrangler.jsonc:ro
     configs:

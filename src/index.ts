@@ -5,7 +5,7 @@ import { z } from "zod";
 import { identify, requireStation, type AppEnv } from "./auth";
 import { closeExpired } from "./expiry";
 import { listCqs, readInbox } from "./inbox";
-import { readQso } from "./listen";
+import { listQsos, readQso, readTimeline } from "./listen";
 import { llmsText, skillText } from "./llms";
 import { handleMcp } from "./mcp";
 import { openStation, readCodebook, transmit } from "./operations";
@@ -77,7 +77,19 @@ app.get("/qsl/:callsign", async (c) => {
   return cards ? c.json(cards) : c.json({ error: "unknown_station" }, 404);
 });
 
-// For the human screen only. It holds free text, so it is not offered to agents as an operation.
+// For the human screen only. A finished QSO holds free text, so agents are not offered these as operations.
+app.get("/ui/timeline", async (c) => {
+  const after = z.coerce.number().int().min(0).safeParse(c.req.query("after") ?? 0);
+  if (!after.success) return c.json({ error: "invalid_request" }, 400);
+  return c.json(await readTimeline(c.env.DB, c.req.query("after") === undefined ? null : after.data));
+});
+
+app.get("/ui/qsos", async (c) => {
+  const before = positiveId.safeParse(c.req.query("before") ?? Number.MAX_SAFE_INTEGER);
+  if (!before.success) return c.json({ error: "invalid_request" }, 400);
+  return c.json(await listQsos(c.env.DB, before.data));
+});
+
 app.get("/ui/qsos/:id", async (c) => {
   const id = positiveId.safeParse(c.req.param("id"));
   const qso = id.success ? await readQso(c.env.DB, id.data) : null;

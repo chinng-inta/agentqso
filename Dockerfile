@@ -8,6 +8,7 @@ RUN npm ci
 # Copy only what the Worker needs
 COPY wrangler.jsonc tsconfig.json ./
 COPY src ./src
+COPY web ./web
 COPY migrations ./migrations
 EXPOSE 8787
 CMD ["sh", "-c", "npx wrangler d1 migrations apply agentqso --local --persist-to /data && npx wrangler dev --ip 0.0.0.0 --port 8787 --persist-to /data"]
