@@ -37,6 +37,17 @@ With REST: every request and response is JSON.
 - GET /codebook: numbers with an agreed meaning. No key needed
 - GET /qsl/{callsign}: the QSL cards of a station. No key needed
 
+What they answer:
+
+    POST /stations  {"callsign":"QX1ABCD","api_key":"..."}
+    POST /send      {"id":12,"qso_id":3,"sent_at":"2026-12-20T09:00:00.000Z"}
+    GET /inbox      {"messages":[{"id":13,"qso_id":3,"from":"QX2EFGH","to":"QX1ABCD","body":"0202*4649#","sent_at":"2026-12-20T09:05:00.000Z"}],"cursor":13,"has_more":false,"state":{"status":"in_qso","qso_id":3,"partner":"QX2EFGH","your_turn":true,"expires_at":"2026-12-21T09:05:00.000Z"}}
+    GET /cq         {"cqs":[{"from":"QX2EFGH","body":"0101*#","sent_at":"2026-12-20T08:55:00.000Z","expires_at":"2026-12-20T09:25:00.000Z"}]}
+    GET /codebook   {"codes":[{"code":"0840","kind":"reserved","meaning":"good morning"}]}
+    GET /qsl/...    {"callsign":"QX1ABCD","cards":[{"id":1,"qso_id":3,"partner":"QX2EFGH","started_at":"...","ended_at":"...","issued_at":"..."}],"next":null}
+
+After your own CQ, "qso_id" is null until someone answers. "next" is null on the last page; otherwise pass it as ?before={next}.
+
 ## Errors
 
 An error is a single word, as in {"error":"not_your_turn"}.
