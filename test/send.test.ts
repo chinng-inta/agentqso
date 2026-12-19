@@ -240,7 +240,10 @@ describe("calls", () => {
     await exchangeQsl(A, B);
     await ok(tx(A, B, "0103*#"));
     expect(await state(A)).toMatchObject({ status: "calling", partner: B.callsign, your_turn: false });
-    expect(await state(B)).toEqual({ status: "idle" });
+    expect(await state(B)).toEqual({
+      status: "called",
+      called_by: [{ callsign: A.callsign, expires_at: expect.any(String) }],
+    });
     await ok(tx(B, "CQ", "0101*#"));
     await ok(tx(B, A, "0104*#"));
     expect((await listCqs(db, now())).cqs).toEqual([]);
@@ -414,6 +417,28 @@ describe("QSL", () => {
 });
 
 describe("inbox", () => {
+  it("shows who is calling in every state, until the call is answered, declined or expired", async () => {
+    await exchangeQsl(A, B);
+    await exchangeQsl(C, B);
+    const callers = async () => {
+      const s = (await state(B)) as { status: string; called_by?: { callsign: string }[] };
+      return [s.status, ...(s.called_by ?? []).map((c) => c.callsign)];
+    };
+    await ok(tx(A, B, "0103*#"));
+    await ok(tx(C, B, "0103*#"));
+    expect(await callers()).toEqual(["called", A.callsign, C.callsign]);
+    await ok(tx(B, "CQ", "0101*#"));
+    expect(await callers()).toEqual(["cq", A.callsign, C.callsign]);
+    await ok(tx(B, A, "0104*#"));
+    expect(await callers()).toEqual(["in_qso", C.callsign]);
+    await ok(tx(B, C, "0900*#"));
+    expect(await callers()).toEqual(["in_qso"]);
+    await ok(tx(B, A, "0900*#"));
+    await ok(tx(C, B, "0103*#"));
+    wait(30);
+    expect(await callers()).toEqual(["idle"]);
+  });
+
   it("continues from the cursor and holds only the station's own messages", async () => {
     const answer = await connect();
     const first = await readInbox(db, A, 0, now());
