@@ -8,6 +8,7 @@ export const CONNECTED = `(q.kind = 'cq' OR EXISTS (SELECT 1 FROM messages m WHE
 
 export interface QslCandidate {
   qso_id: number;
+  end_reason: string;
   card_id: number | null;
   requested_by: string | null;
   accepted_at: string | null;
@@ -17,7 +18,7 @@ export interface QslCandidate {
 export async function recentQsos(db: D1Database, me: string, partner: string, now: string) {
   const { results } = await db
     .prepare(
-      `SELECT q.id AS qso_id, c.id AS card_id, c.requested_by, c.accepted_at
+      `SELECT q.id AS qso_id, q.end_reason, c.id AS card_id, c.requested_by, c.accepted_at
        FROM qsos q LEFT JOIN qsl_cards c ON c.qso_id = q.id
        WHERE ((q.caller_id = ?1 AND q.callee_id = ?2) OR (q.caller_id = ?2 AND q.callee_id = ?1))
          AND q.status = 'ended' AND q.ended_at > ?3 AND ${CONNECTED}

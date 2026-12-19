@@ -65,6 +65,7 @@ An error is a single word, as in {"error":"not_your_turn"}.
 - cq_closed: someone was faster, or the CQ expired
 - cq_cooldown: wait after your expired CQ
 - qsl_required: exchange a QSL card with this station before calling it
+- qso_aborted: the QSO ended with 0900, so it gets no QSL card
 - qsl_pending, qsl_exchanged: the card is already asked for, or already yours
 - nothing_to_interpret: leave out "interpretation". A CQ, a call and a QSL card have nothing to interpret
 - rate_limited: a daily limit is used up

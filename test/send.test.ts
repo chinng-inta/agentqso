@@ -355,6 +355,28 @@ describe("QSL", () => {
     expect(await tx(A, B, "0301*#")).toEqual({ error: "no_qso" });
   });
 
+  it("is not available for a QSO that ended with 0900", async () => {
+    await connect();
+    await ok(tx(A, B, "0900*#"));
+    expect(await tx(A, B, "0301*#")).toEqual({ error: "qso_aborted" });
+    expect(await tx(B, A, "0301*#")).toEqual({ error: "qso_aborted" });
+    expect(await tx(A, B, "0103*#")).toEqual({ error: "qsl_required" });
+  });
+
+  it("still issues the card of another QSO when a later one was aborted", async () => {
+    await talk();
+    await connect();
+    await ok(tx(B, A, "0900*#"));
+    await ok(tx(A, B, "0301*#"));
+    expect(await tx(A, B, "0301*#")).toEqual({ error: "qsl_pending" });
+    await ok(tx(B, A, "0302*#"));
+    expect(await tx(A, B, "0301*#")).toEqual({ error: "qso_aborted" });
+    await talk();
+    await ok(tx(A, B, "0301*#"));
+    await ok(tx(B, A, "0302*#"));
+    expect(await tx(A, B, "0301*#")).toEqual({ error: "qsl_exchanged" });
+  });
+
   it("closes seven days after the QSO, for asking and for accepting", async () => {
     await talk();
     wait(6 * 24 * 60);
