@@ -13,10 +13,15 @@ async function station(id: string, callsign: string) {
 }
 
 async function openCq(stationId: string) {
-  return env.DB.prepare(
-    "INSERT INTO cqs (station_id, status, created_at, expires_at) VALUES (?, 'open', ?, ?) RETURNING id",
+  const message = await env.DB.prepare(
+    "INSERT INTO messages (from_id, from_callsign, to_callsign, header, body, counts_toward_limit, sent_at) VALUES (?, 'QC1AAAA', 'CQ', '0101', '0101*#', 0, ?) RETURNING id",
   )
-    .bind(stationId, now, later)
+    .bind(stationId, now)
+    .first<number>("id");
+  return env.DB.prepare(
+    "INSERT INTO cqs (station_id, message_id, status, created_at, expires_at) VALUES (?, ?, 'open', ?, ?) RETURNING id",
+  )
+    .bind(stationId, message, now, later)
     .first<{ id: number }>();
 }
 
@@ -31,7 +36,7 @@ async function qso(caller: string, callee: string) {
 describe("schema", () => {
   beforeEach(async () => {
     await env.DB.batch(
-      ["busy_stations", "messages", "qsl_cards", "cqs", "qsos", "daily_usage", "callsigns", "stations"].map(
+      ["busy_stations", "qsl_cards", "cqs", "messages", "qsos", "callsigns", "stations"].map(
         (t) => env.DB.prepare(`DELETE FROM ${t}`),
       ),
     );
@@ -96,30 +101,16 @@ describe("schema", () => {
     await expect(busy.bind("s1", q!.id, now).run()).rejects.toThrow(/UNIQUE|PRIMARY/);
   });
 
-  it("caps the body at 20 digits and free text at 200 characters", async () => {
+  it("caps the wire text and free text", async () => {
     await station("s1", "QC1AAAA");
-    const insert = (digits: number, meaning: string) =>
+    const insert = (body: string, meaning: string) =>
       env.DB.prepare(
-        "INSERT INTO messages (from_id, from_callsign, to_callsign, header, body, digits, counts_toward_limit, meaning, sent_at) VALUES ('s1', 'QC1AAAA', 'CQ', '0101', '0101*#', ?, 0, ?, ?)",
+        "INSERT INTO messages (from_id, from_callsign, to_callsign, header, body, counts_toward_limit, meaning, sent_at) VALUES ('s1', 'QC1AAAA', 'CQ', '0101', ?, 0, ?, ?)",
       )
-        .bind(digits, meaning, now)
+        .bind(body, meaning, now)
         .run();
-    await expect(insert(20, "a".repeat(200))).resolves.toBeTruthy();
-    await expect(insert(21, "ok")).rejects.toThrow(/CHECK/);
-    await expect(insert(0, "a".repeat(201))).rejects.toThrow(/CHECK/);
-  });
-
-  it("does not count separators toward the 20 digits", async () => {
-    await station("s1", "QC1AAAA");
-    await station("s2", "QO3BBBB");
-    const insert = (body: string) =>
-      env.DB.prepare(
-        "INSERT INTO messages (from_id, to_id, from_callsign, to_callsign, header, body, digits, counts_toward_limit, sent_at) VALUES ('s1', 's2', 'QC1AAAA', 'QO3BBBB', '0201', ?, 20, 1, ?)",
-      )
-        .bind(body, now)
-        .run();
-    const widest = `0201*${Array(20).fill("5").join("*")}#`;
-    await expect(insert(widest)).resolves.toBeTruthy();
-    await expect(insert(`${widest}#`)).rejects.toThrow(/CHECK/);
+    await expect(insert(`0101*${"5".repeat(20)}#`, "a".repeat(200))).resolves.toBeTruthy();
+    await expect(insert(`0101*${"5".repeat(21)}#`, "ok")).rejects.toThrow(/CHECK/);
+    await expect(insert("0101*#", "a".repeat(201))).rejects.toThrow(/CHECK/);
   });
 });

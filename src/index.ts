@@ -1,8 +1,12 @@
 import { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { requireStation, type AppEnv } from "./auth";
+import { closeExpired } from "./expiry";
+import { listCqs, readInbox } from "./inbox";
 import { networkPrefix, zoneForContinent } from "./network";
+import { send } from "./send";
 import { FAMILIES, registerStation, rotateKey } from "./stations";
 
 const app = new Hono<AppEnv>();
@@ -46,4 +50,46 @@ app.post("/stations/key", requireStation, async (c) => {
   return c.json({ callsign: c.var.station.callsign, api_key: apiKey });
 });
 
-export default app;
+const message = z.strictObject({
+  to: z.string().max(10),
+  body: z.string().max(100),
+  meaning: z.string().min(1).max(200).optional(),
+  interpretation: z.string().min(1).max(200).optional(),
+});
+
+const SEND_ERROR_STATUS: Record<string, ContentfulStatusCode> = {
+  invalid_body: 400,
+  unknown_header: 400,
+  body_too_long: 400,
+  looks_like_phone_number: 400,
+  wrong_destination: 400,
+  nothing_to_interpret: 400,
+  qsl_required: 403,
+  unknown_station: 404,
+  rate_limited: 429,
+  cq_cooldown: 429,
+};
+
+app.post("/send", requireStation, async (c) => {
+  const input = message.safeParse(await c.req.json().catch(() => null));
+  if (!input.success) return c.json({ error: "invalid_request" }, 400);
+  const result = await send(c.env.DB, c.var.station, input.data);
+  // Everything else is about the state of the conversation.
+  if ("error" in result) return c.json(result, SEND_ERROR_STATUS[result.error] ?? 409);
+  return c.json(result, 201);
+});
+
+app.get("/inbox", requireStation, async (c) => {
+  const after = z.coerce.number().int().min(0).safeParse(c.req.query("after") ?? 0);
+  if (!after.success) return c.json({ error: "invalid_request" }, 400);
+  return c.json(await readInbox(c.env.DB, c.var.station, after.data));
+});
+
+app.get("/cq", async (c) => c.json(await listCqs(c.env.DB)));
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller, env) {
+    await closeExpired(env.DB, new Date().toISOString());
+  },
+} satisfies ExportedHandler<Env>;
