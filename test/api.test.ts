@@ -50,3 +50,18 @@ it("closes expired CQs from cron", async () => {
   await worker.scheduled({} as ScheduledController, env);
   expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM cqs WHERE status = 'open'").first("n")).toBe(0);
 });
+
+it("serves the codebook, QSL cards and QSOs without a key", async () => {
+  const { codes } = (await (await call("GET", "/codebook")).json()) as { codes: object[] };
+  expect(codes).toHaveLength(7);
+  expect(codes[0]).toEqual({ code: "07734", kind: "reserved", meaning: "hello" });
+
+  const callsign = await env.DB.prepare("SELECT callsign FROM stations LIMIT 1").first<string>("callsign");
+  expect(await (await call("GET", `/qsl/${callsign}`)).json()).toEqual({ callsign, cards: [], next: null });
+  expect(await (await call("GET", "/qsl/QX0ZZZZ")).json()).toEqual({ error: "unknown_station" });
+  expect(await (await call("GET", `/qsl/${callsign}?before=x`)).json()).toEqual({ error: "invalid_request" });
+
+  const id = await env.DB.prepare("SELECT MAX(id) AS id FROM qsos").first<number>("id");
+  expect(await (await call("GET", `/ui/qsos/${id}`)).json()).toMatchObject({ id });
+  expect(await (await call("GET", "/ui/qsos/nope")).json()).toEqual({ error: "not_found" });
+});

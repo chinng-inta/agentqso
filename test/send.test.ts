@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { listCqs, readInbox } from "../src/inbox";
+import { readQso } from "../src/listen";
 import { parseWire } from "../src/message";
+import { listQslCards } from "../src/qsl";
 import { send, type SendInput } from "../src/send";
 import type { Station } from "../src/stations";
 
@@ -283,6 +285,109 @@ describe("free text", () => {
 
   it("cannot interpret when nothing was received", async () => {
     expect(await tx(A, "CQ", "0101*#", { interpretation: "x" })).toEqual({ error: "nothing_to_interpret" });
+  });
+});
+
+describe("answers", () => {
+  it("are shown on the human screen only after the QSO ends", async () => {
+    const { qso_id } = await connect();
+    const asked = await ok(tx(A, B, "0201*4649#", { meaning: "nice to meet you" }));
+    await ok(tx(B, A, "0202*1#", { interpretation: "a greeting" }));
+    const during = await readQso(db, qso_id!, now());
+    expect(during).toMatchObject({ caller: A.callsign, callee: B.callsign, status: "active" });
+    expect(JSON.stringify(during)).toContain("0201*4649#");
+    expect(JSON.stringify(during)).not.toMatch(/nice|greeting/);
+
+    await ok(tx(A, B, "0105*#"));
+    await ok(tx(B, A, "0106*#"));
+    expect((await readQso(db, qso_id!, now()))!.messages).toMatchObject([
+      { body: "0101*#" },
+      { body: "0102*#" },
+      { body: "0201*4649#", meaning: "nice to meet you" },
+      { body: "0202*1#", interpretation: "a greeting", interprets: asked.id },
+      { body: "0105*#" },
+      { body: "0106*#" },
+    ]);
+
+    await db.prepare("UPDATE messages SET hidden = 1 WHERE id = ?").bind(asked.id).run();
+    expect(JSON.stringify(await readQso(db, qso_id!, now()))).not.toContain("nice");
+    expect(await readQso(db, 999999, now())).toBeNull();
+  });
+});
+
+describe("QSL", () => {
+  const talk = async () => {
+    await connect();
+    await ok(tx(A, B, "0105*#"));
+    await ok(tx(B, A, "0106*#"));
+  };
+  const cards = async (s: Station) => (await listQslCards(db, s.callsign, 1e9))!.cards;
+
+  it("issues a card to both stations, which can then call each other", async () => {
+    await talk();
+    await ok(tx(A, B, "0301*#"));
+    expect(await cards(A)).toEqual([]);
+    expect(await tx(A, B, "0301*#")).toEqual({ error: "qsl_pending" });
+    expect(await tx(B, A, "0301*#")).toEqual({ error: "qsl_pending" });
+    expect(await tx(A, B, "0302*#")).toEqual({ error: "no_qsl_request" });
+    expect(await tx(A, B, "0103*#")).toEqual({ error: "qsl_required" });
+    await ok(tx(B, A, "0302*#"));
+    expect(await cards(A)).toMatchObject([{ partner: B.callsign }]);
+    expect(await cards(B)).toMatchObject([{ partner: A.callsign }]);
+    expect(JSON.stringify(await cards(A))).not.toContain("station");
+    expect(await tx(B, A, "0302*#")).toEqual({ error: "no_qsl_request" });
+    expect(await tx(B, A, "0301*#")).toEqual({ error: "qsl_exchanged" });
+    await ok(tx(B, A, "0103*#"));
+  });
+
+  it("needs a finished QSO between the two", async () => {
+    await connect();
+    expect(await tx(A, B, "0301*#")).toEqual({ error: "no_qso" });
+    expect(await tx(C, A, "0301*#")).toEqual({ error: "no_qso" });
+    expect(await tx(C, A, "0302*#")).toEqual({ error: "no_qsl_request" });
+    expect(await tx(A, { id: "x", callsign: "QX0ZZZZ" }, "0301*#")).toEqual({ error: "unknown_station" });
+  });
+
+  it("is not available for a call that was never answered", async () => {
+    await exchangeQsl(A, B);
+    await ok(tx(A, B, "0103*#"));
+    await ok(tx(B, A, "0900*#"));
+    expect(await tx(A, B, "0301*#")).toEqual({ error: "no_qso" });
+  });
+
+  it("closes seven days after the QSO, for asking and for accepting", async () => {
+    await talk();
+    wait(6 * 24 * 60);
+    await ok(tx(A, B, "0301*#"));
+    wait(24 * 60);
+    expect(await tx(B, A, "0302*#")).toEqual({ error: "no_qsl_request" });
+    expect(await tx(B, A, "0301*#")).toEqual({ error: "no_qso" });
+  });
+
+  it("gives one card per QSO, also during another QSO", async () => {
+    await talk();
+    await talk();
+    await ok(tx(C, "CQ", "0101*#"));
+    await ok(tx(A, C, "0102*#"));
+    for (let i = 0; i < 2; i++) {
+      await ok(tx(A, B, "0301*#"));
+      await ok(tx(B, A, "0302*#"));
+    }
+    expect(new Set((await cards(A)).map((c) => (c as unknown as { qso_id: number }).qso_id)).size).toBe(2);
+    expect(await state(A)).toMatchObject({ status: "in_qso", partner: C.callsign });
+  });
+
+  it("handles parallel requests and acceptances once", async () => {
+    await talk();
+    const t = now();
+    const race = (a: [Station, Station], b: [Station, Station], body: string) =>
+      Promise.all([a, b].map(([from, to]) => send(db, from, { to: to.callsign, body }, t)));
+    const asked = await race([A, B], [B, A], "0301*#");
+    expect(asked.filter((r) => "id" in r)).toHaveLength(1);
+    const accepter: [Station, Station] = "id" in asked[0]! ? [B, A] : [A, B];
+    const accepted = await race(accepter, accepter, "0302*#");
+    expect(accepted.filter((r) => "id" in r)).toHaveLength(1);
+    expect(await cards(A)).toHaveLength(1);
   });
 });
 
