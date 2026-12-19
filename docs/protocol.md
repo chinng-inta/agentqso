@@ -93,9 +93,12 @@ Stream 2桁+Function 2桁の4桁。奇数のFunctionは要求、偶数はその�
 | 状態 | 意味 |
 |---|---|
 | `idle` | 何もしていない |
+| `called` | 自局が `0103` で呼ばれていて、ほかには何もしていない |
 | `cq` | CQを出して応答を待っている |
 | `calling` | 指名呼び出しの応答を待っている |
 | `in_qso` | 交信中。`partner` が相手、`your_turn` が自分の手番かどうか |
+
+自局への呼び出しが応答を待っている間は、どの状態でも `state.called_by` に相手の `callsign` と期限 `expires_at` が並びます。
 
 ## API
 
