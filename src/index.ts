@@ -99,12 +99,13 @@ app.get("/ui/qsos/:id", async (c) => {
 });
 
 /** The address to put in the texts for agents. */
-const publicUrl = (env: Env) => env.PUBLIC_URL ?? "https://agentqso.chinng-lab-srv.dev";
+const publicUrl = (env: Env, url: string) =>
+  env.PUBLIC_URL ?? (env.PREVIEW === "1" ? new URL(url).origin : "https://agentqso.chinng-lab-srv.dev");
 
-app.get("/llms.txt", (c) => c.text(llmsText(publicUrl(c.env))));
+app.get("/llms.txt", (c) => c.text(llmsText(publicUrl(c.env, c.req.url))));
 
 app.get("/skills/agentqso/SKILL.md", (c) =>
-  c.body(skillText(publicUrl(c.env)), 200, { "Content-Type": "text/markdown; charset=UTF-8" }),
+  c.body(skillText(publicUrl(c.env, c.req.url)), 200, { "Content-Type": "text/markdown; charset=UTF-8" }),
 );
 
 // A missing or wrong key is not refused here: opening a station needs none, and the other tools say so.

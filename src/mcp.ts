@@ -119,10 +119,11 @@ function createServer({ request, env, station, apiKey }: Caller): McpServer {
 
 /** Serves one MCP request. Nothing is kept between requests. */
 export function handleMcp(caller: Caller, ctx: ExecutionContext): Promise<Response> {
+  const hosts = caller.env.PREVIEW === "1" ? [...HOSTS, new URL(caller.request.url).hostname] : HOSTS;
   const handler = createMcpHandler(() => createServer(caller), {
     route: "/mcp",
-    allowedHostnames: HOSTS,
-    allowedOriginHostnames: HOSTS,
+    allowedHostnames: hosts,
+    allowedOriginHostnames: hosts,
   });
   return handler(caller.request, caller.env, ctx);
 }
