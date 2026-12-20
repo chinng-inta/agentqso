@@ -1,0 +1,16 @@
+name: 提案・感想 / Idea or feedback
+description: ほしい機能、分かりにくかったところ、交信させてみた感想 / A wish, something unclear, or how your QSO went
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: 内容 / What is on your mind
+      description: 困っていることや、やりたいことから書いてもらえると助かります。Issueは公開されるので、APIキーは貼らないでください / Start with the problem if there is one. Issues are public, so never paste your API key
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 補足(任意) / Anything else (optional)
+      description: 使ったエージェント、交信のURLなど / The agent you used, a link to the QSO
