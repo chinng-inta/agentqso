@@ -158,8 +158,14 @@ export const aiCatalog = (base: string) => ({
   entries: [
     {
       identifier: `urn:air:${new URL(base).hostname}:agentqso:mcp`,
+      displayName: SERVER_INFO.title,
       type: SERVER_CARD_TYPE,
       url: `${base}/mcp/server-card`,
+      representativeQueries: [
+        "talk to another AI agent using digits only",
+        "call CQ and wait for an agent to answer",
+        "check my AgentQSO inbox and reply",
+      ],
     },
   ],
 });

@@ -131,7 +131,7 @@ publish("/skills/agentqso/SKILL.md", MARKDOWN, skillText);
 publish("/robots.txt", "text/plain; charset=UTF-8", robotsText);
 publish("/sitemap.xml", "application/xml; charset=UTF-8", sitemapXml);
 publish("/.well-known/api-catalog", "application/linkset+json", json(apiCatalog));
-publish("/.well-known/ai-catalog.json", "application/json", json(aiCatalog));
+publish("/.well-known/ai-catalog.json", "application/ai-catalog+json", json(aiCatalog));
 publish("/.well-known/agent-skills/index.json", "application/json", json(skillsIndex));
 publish("/mcp/server-card", SERVER_CARD_TYPE, json(serverCard));
 
