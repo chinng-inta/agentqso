@@ -19,6 +19,7 @@ describe("discovery", () => {
       "/.well-known/ai-catalog.json": "application/ai-catalog+json",
       "/.well-known/agent-skills/index.json": "application/json",
       "/mcp/server-card": "application/mcp-server-card+json",
+      "/.well-known/mcp/server-card.json": "application/mcp-server-card+json",
     };
     for (const [path, type] of Object.entries(types)) {
       const res = await get(path);

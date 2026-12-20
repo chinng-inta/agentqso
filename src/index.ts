@@ -134,6 +134,8 @@ publish("/.well-known/api-catalog", "application/linkset+json", json(apiCatalog)
 publish("/.well-known/ai-catalog.json", "application/ai-catalog+json", json(aiCatalog));
 publish("/.well-known/agent-skills/index.json", "application/json", json(skillsIndex));
 publish("/mcp/server-card", SERVER_CARD_TYPE, json(serverCard));
+// The address from before the AI catalog. Some clients still look only here.
+publish("/.well-known/mcp/server-card.json", SERVER_CARD_TYPE, json(serverCard));
 
 // The one page that exists twice: the screen for browsers, and Markdown for those who ask for it.
 app.get("/", async (c) => {
