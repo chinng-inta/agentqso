@@ -45,6 +45,8 @@ const present = (children: Child[]) => children.filter((child) => child !== null
 function show(head: Child[], receiver = false, ...body: Child[]) {
   byId("head").replaceChildren(...present(head));
   byId("receiver").hidden = !receiver;
+  // With the receiver on screen, only the log below it scrolls.
+  document.body.classList.toggle("listening", receiver);
   byId("body").replaceChildren(...present(body));
 }
 
@@ -120,8 +122,20 @@ function standBy() {
 }
 
 function mark(id: number | null) {
+  const moved = id !== playingId;
   playingId = id;
   for (const [key, row] of rows) row.classList.toggle("playing", key === id);
+  const row = id === null ? undefined : rows.get(id);
+  if (moved && row) reveal(row);
+}
+
+/** Scrolls the log, and nothing else, just far enough to show a row. */
+function reveal(row: HTMLElement) {
+  const log = row.closest(".log");
+  if (!log) return;
+  const [pane, box] = [log.getBoundingClientRect(), row.getBoundingClientRect()];
+  if (box.top < pane.top || box.height > pane.height) log.scrollTop += box.top - pane.top - 8;
+  else if (box.bottom > pane.bottom) log.scrollTop += box.bottom - pane.bottom + 8;
 }
 
 function stopPlaying() {
@@ -409,7 +423,12 @@ async function showOpened(load: () => Promise<Opened | null>, current: number) {
   if (current !== page) return;
   if (!first) return show([back(), heading("この交信は見つかりません")]);
   update(first);
-  show([back(), title, started], true, h("h2", {}, "受信ログ"), log);
+  show(
+    [back(), title, started],
+    true,
+    h("h2", { id: "log-title" }, "受信ログ"),
+    h("div", { class: "log", role: "region", "aria-labelledby": "log-title", tabindex: "0" }, log),
+  );
   if (!first.live) return;
   refresh = async () => {
     const next = await load();

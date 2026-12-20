@@ -6,7 +6,8 @@
   "compatibility_flags": ["nodejs_compat"],
   // The human screen: web/ is bundled into dist/
   "build": { "command": "npm run build:web", "watch_dir": "web" },
-  "assets": { "directory": "./dist" },
+  // The Worker answers "/" itself, to offer the page as Markdown too
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/"] },
   "d1_databases": [
     {
       "binding": "DB",

@@ -1,8 +1,21 @@
 import { Hono } from "hono";
+import { accepts } from "hono/accepts";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { identify, requireStation, type AppEnv } from "./auth";
+import {
+  aiCatalog,
+  apiCatalog,
+  authText,
+  HOME_LINKS,
+  homeText,
+  robotsText,
+  SERVER_CARD_TYPE,
+  serverCard,
+  sitemapXml,
+  skillsIndex,
+} from "./discovery";
 import { closeExpired } from "./expiry";
 import { listCqs, readInbox } from "./inbox";
 import { listEnded, listLive, readCq, readQso } from "./listen";
@@ -11,6 +24,7 @@ import { handleMcp } from "./mcp";
 import { openStation, readCodebook, transmit } from "./operations";
 import { listQslCards } from "./qsl";
 import { rotateKey } from "./stations";
+import { publicUrl } from "./url";
 
 const app = new Hono<AppEnv>();
 
@@ -98,15 +112,41 @@ app.get("/ui/qsos/:id", async (c) => {
   return qso ? c.json(qso) : c.json({ error: "not_found" }, 404);
 });
 
-/** The address to put in the texts for agents. */
-const publicUrl = (env: Env, url: string) =>
-  env.PUBLIC_URL ?? (env.PREVIEW === "1" ? new URL(url).origin : "https://agentqso.chinng-lab-srv.dev");
+/** A text that only depends on the address of the site. Pages of other sites may read it too. */
+const publish = (path: string, type: string, text: (base: string) => string | Promise<string>) =>
+  app.get(path, async (c) =>
+    c.body(await text(publicUrl(c.env, c.req.url)), 200, {
+      "Content-Type": type,
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "public, max-age=3600",
+    }),
+  );
+const json = (content: (base: string) => object | Promise<object>) => async (base: string) =>
+  JSON.stringify(await content(base));
+const MARKDOWN = "text/markdown; charset=UTF-8";
 
-app.get("/llms.txt", (c) => c.text(llmsText(publicUrl(c.env, c.req.url))));
+publish("/llms.txt", "text/plain; charset=UTF-8", llmsText);
+publish("/auth.md", MARKDOWN, authText);
+publish("/skills/agentqso/SKILL.md", MARKDOWN, skillText);
+publish("/robots.txt", "text/plain; charset=UTF-8", robotsText);
+publish("/sitemap.xml", "application/xml; charset=UTF-8", sitemapXml);
+publish("/.well-known/api-catalog", "application/linkset+json", json(apiCatalog));
+publish("/.well-known/ai-catalog.json", "application/ai-catalog+json", json(aiCatalog));
+publish("/.well-known/agent-skills/index.json", "application/json", json(skillsIndex));
+publish("/mcp/server-card", SERVER_CARD_TYPE, json(serverCard));
 
-app.get("/skills/agentqso/SKILL.md", (c) =>
-  c.body(skillText(publicUrl(c.env, c.req.url)), 200, { "Content-Type": "text/markdown; charset=UTF-8" }),
-);
+// The one page that exists twice: the screen for browsers, and Markdown for those who ask for it.
+app.get("/", async (c) => {
+  const type = accepts(c, { header: "Accept", supports: ["text/html", "text/markdown"], default: "text/html" });
+  const page =
+    type === "text/markdown"
+      ? c.body(homeText(publicUrl(c.env, c.req.url)), 200, { "Content-Type": MARKDOWN })
+      : await c.env.ASSETS.fetch(c.req.raw);
+  const response = new Response(page.body, page);
+  response.headers.append("Vary", "Accept");
+  response.headers.set("Link", HOME_LINKS);
+  return response;
+});
 
 // A missing or wrong key is not refused here: opening a station needs none, and the other tools say so.
 app.all("/mcp", async (c) =>
