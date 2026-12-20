@@ -4,6 +4,8 @@ import { recentQsos, type QslCandidate } from "./qsl";
 import type { Station } from "./stations";
 
 const SENDS_PER_DAY = 20;
+/** SQL for the daily sends of the station in ?1, which may have a limit of its own. */
+const SEND_LIMIT = `COALESCE((SELECT sends_per_day FROM stations WHERE id = ?1), ${SENDS_PER_DAY})`;
 const CQS_PER_DAY = 3;
 const ATTEMPTS = 3;
 
@@ -343,11 +345,14 @@ async function checkSender(ctx: Context): Promise<{ error: string } | null> {
 
 async function checkDailySends(ctx: Context): Promise<{ error: string } | null> {
   if (UNCOUNTED.has(ctx.header)) return null;
-  const used = await ctx.db
-    .prepare("SELECT COUNT(*) AS n FROM messages WHERE from_id = ? AND sent_at >= ? AND counts_toward_limit = 1")
+  const usedUp = await ctx.db
+    .prepare(
+      `SELECT COUNT(*) >= ${SEND_LIMIT} AS used_up FROM messages
+       WHERE from_id = ?1 AND sent_at >= ?2 AND counts_toward_limit = 1`,
+    )
     .bind(ctx.me.id, dayStart(ctx.now))
-    .first<number>("n");
-  return (used ?? 0) >= SENDS_PER_DAY ? { error: "rate_limited" } : null;
+    .first<number>("used_up");
+  return usedUp ? { error: "rate_limited" } : null;
 }
 
 const busyWith = (ctx: Context) =>
@@ -410,7 +415,7 @@ function insertMessage(
                           OR EXISTS (SELECT 1 FROM qsos WHERE id = ?11 AND status = ?12 AND (?13 = 1 OR turn_id = ?1)))
                      AND (?15 IS NULL OR ?15 = (SELECT MAX(id) FROM messages WHERE qso_id = ?11))
                      AND (?7 = 0 OR (SELECT COUNT(*) FROM messages WHERE from_id = ?1 AND sent_at >= ?16
-                                     AND counts_toward_limit = 1) < ${SENDS_PER_DAY})
+                                     AND counts_toward_limit = 1) < ${SEND_LIMIT})
                     THEN ?1 END,
                ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?14)
        RETURNING id, qso_id`,

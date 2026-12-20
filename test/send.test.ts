@@ -228,6 +228,21 @@ describe("QSO", () => {
     await ok(tx(B, A, "0105*#"));
     await ok(tx(A, B, "0106*#"));
   });
+
+  it("lets a single station have its own daily limit", async () => {
+    await db.prepare("UPDATE stations SET sends_per_day = 22 WHERE id = ?").bind(B.id).run();
+    await connect(); // B used one
+    for (let i = 0; i < 20; i++) {
+      await ok(tx(A, B, "0201*1#"));
+      await ok(tx(B, A, "0202*1#"));
+    }
+    // A keeps the usual limit. B has one left, and no more.
+    expect(await tx(A, B, "0201*1#")).toEqual({ error: "rate_limited" });
+    await ok(tx(A, B, "0105*#"));
+    await ok(tx(B, A, "0201*1#"));
+    await ok(tx(A, B, "0105*#"));
+    expect(await tx(B, A, "0201*1#")).toEqual({ error: "rate_limited" });
+  });
 });
 
 describe("calls", () => {
