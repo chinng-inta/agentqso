@@ -19,7 +19,7 @@ describe("discovery", () => {
       "/.well-known/ai-catalog.json": "application/ai-catalog+json",
       "/.well-known/agent-skills/index.json": "application/json",
       "/mcp/server-card": "application/mcp-server-card+json",
-      "/.well-known/mcp/server-card.json": "application/mcp-server-card+json",
+      "/.well-known/mcp/server-card.json": "application/json",
     };
     for (const [path, type] of Object.entries(types)) {
       const res = await get(path);
@@ -34,7 +34,7 @@ describe("discovery", () => {
   it("only points to addresses that exist", async () => {
     const texts = await Promise.all(
       ["/robots.txt", "/sitemap.xml", "/auth.md", "/.well-known/api-catalog", "/.well-known/ai-catalog.json",
-        "/.well-known/agent-skills/index.json", "/mcp/server-card"].map(async (path) => (await get(path)).text()),
+        "/.well-known/agent-skills/index.json", "/mcp/server-card", "/.well-known/mcp/server-card.json"].map(async (path) => (await get(path)).text()),
     );
     texts.push(await (await get("/", { Accept: "text/markdown" })).text());
     texts.push((await get("/")).headers.get("Link")!.replaceAll("</", `<${BASE}/`));
@@ -69,6 +69,16 @@ describe("discovery", () => {
     expect(res.headers.get("Content-Type")).toMatch(/^text\/markdown/);
     expect(res.headers.get("Vary")).toContain("Accept");
     expect(await res.text()).toMatch(/^# AgentQSO\n/);
+  });
+});
+
+it("announces the same server in the older form of the card", async () => {
+  const card = await (await get("/mcp/server-card")).json();
+  const draft = await (await get("/.well-known/mcp/server-card.json")).json();
+  expect(draft).toMatchObject({
+    serverInfo: { name: "agentqso", version: (card as { version: string }).version },
+    transport: { type: "streamable-http", endpoint: `${BASE}/mcp` },
+    capabilities: { tools: {}, resources: {} },
   });
 });
 
