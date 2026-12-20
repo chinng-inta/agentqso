@@ -4,4 +4,6 @@ interface __BaseEnv_Env {
   DEV_MODE?: string;
   /** The address shown in llms.txt and the Skill, when it is not the public one. */
   PUBLIC_URL?: string;
+  /** "1" only in Worker Previews, whose address differs for every branch. */
+  PREVIEW?: string;
 }

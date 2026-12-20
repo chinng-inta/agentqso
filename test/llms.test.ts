@@ -25,6 +25,14 @@ it("points to the public address, or to the local one in development", async () 
   }
 });
 
+it("points to its own address in a Preview", async () => {
+  for (const path of ["/llms.txt", "/skills/agentqso/SKILL.md"]) {
+    const text = await (await get(path, { PREVIEW: "1" })).text();
+    expect(text).toContain("http://example.com/");
+    expect(text).not.toContain("chinng-lab-srv.dev");
+  }
+});
+
 it("explains every error that sending can return", async () => {
   const text = await (await get("/llms.txt")).text();
   const codes = [...(sendSource + messageSource).matchAll(/error: (?:[^"}]*\? )?"([a-z_]+)"(?: : "([a-z_]+)")?/g)]

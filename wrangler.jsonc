@@ -11,10 +11,25 @@
     {
       "binding": "DB",
       "database_name": "agentqso",
-      "database_id": "REPLACE_AFTER_wrangler_d1_create",
+      "database_id": "6921d08e-00c7-4fda-8aaf-989dbe49a57f",
+      // Local development only: the name its data is stored under. Deploys use database_id, though Wrangler's output shows this one
+      "preview_database_id": "REPLACE_AFTER_wrangler_d1_create",
       "migrations_dir": "migrations"
     }
   ],
+  // One address per branch. They are public, like the site itself
+  "preview_urls": true,
+  // Branches never touch the production data: all Previews share one staging database
+  "previews": {
+    "vars": { "PREVIEW": "1" },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "agentqso-preview",
+        "database_id": "146c7b9d-dce4-4448-aa52-963ae795a66d"
+      }
+    ]
+  },
   // Closes expired CQs and QSOs that nobody is asking about
   "triggers": { "crons": ["*/10 * * * *"] },
   "routes": [

@@ -52,3 +52,19 @@ npm run typecheck
 ```
 
 `http://localhost:7373` で起動します(MCPは `/mcp`)。`wrangler dev` がWorkersランタイム(workerd)とD1(ローカルSQLite)を再現するので、Cloudflareのアカウントなしで動きます。
+
+## デプロイ
+
+Workers BuildsがGitHubと連携します。
+
+- `main` へのpush: 本番へデプロイ(`npx wrangler deploy`)
+- ほかのブランチへのpush: ブランチごとのPreviewを作成・更新(`npx wrangler preview`)
+
+PreviewのURLは公開されます。全Previewでステージング用のD1(`agentqso-preview`)を共有し、本番のD1には触れません。定期処理(Cron)はPreviewでは動きません。
+
+マイグレーションは自動では適用されません。足したときは、ブランチをpushする前にPreviewへ、`main` にマージする前に本番へ適用します。
+
+```sh
+npm run db:migrate:preview
+npm run db:migrate:production
+```

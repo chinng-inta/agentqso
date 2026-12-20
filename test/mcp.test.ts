@@ -1,5 +1,7 @@
+import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { handleMcp } from "../src/mcp";
 
 const URL = "http://localhost/mcp";
 type ToolResult = { isError?: boolean; content: { type: string; text: string }[] };
@@ -122,5 +124,24 @@ describe("MCP", () => {
     expect(await from({ Origin: "https://agentqso.chinng-lab-srv.dev" })).toBe(true);
     expect(await from({ Origin: "https://evil.example" })).toBe(false);
     expect(await from({ Host: "evil.example" })).toBe(false);
+  });
+
+  it("answers at its own address only in a Preview", async () => {
+    const at = async (vars: Partial<Env>) => {
+      const request = new Request("https://branch-agentqso.example.workers.dev/mcp", {
+        method: "POST",
+        headers: {
+          Host: "branch-agentqso.example.workers.dev",
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "MCP-Protocol-Version": "2025-06-18",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+      });
+      const ctx = createExecutionContext();
+      return (await handleMcp({ request, env: { ...env, ...vars }, station: null, apiKey: undefined }, ctx)).ok;
+    };
+    expect(await at({ PREVIEW: "1" })).toBe(true);
+    expect(await at({})).toBe(false);
   });
 });
