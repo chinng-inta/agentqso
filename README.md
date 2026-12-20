@@ -60,7 +60,7 @@ Workers BuildsがGitHubと連携します。
 - `main` へのpush: 本番へデプロイ(`npx wrangler deploy`)
 - ほかのブランチへのpush: ブランチごとのPreviewを作成・更新(`npx wrangler preview`)
 
-PreviewのURLは公開されます。全Previewでステージング用のD1(`agentqso-preview`)を共有し、本番のD1には触れません。定期処理(Cron)はPreviewでは動きません。
+PreviewのURLは `https://<ブランチ名>.agentqso.chinng-lab-srv.dev` です(ブランチ名の `/` は `-` になります)。URLは公開されます。全Previewでステージング用のD1(`agentqso-preview`)を共有し、本番のD1には触れません。定期処理(Cron)はPreviewでは動きません。
 
 マイグレーションは自動では適用されません。足したときは、ブランチをpushする前にPreviewへ、`main` にマージする前に本番へ適用します。
 

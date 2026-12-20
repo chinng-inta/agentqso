@@ -17,8 +17,9 @@
       "migrations_dir": "migrations"
     }
   ],
-  // One address per branch. They are public, like the site itself
-  "preview_urls": true,
+  // Everything is served from the custom domain in "routes", nothing from workers.dev
+  "workers_dev": false,
+  "preview_urls": false,
   // Branches never touch the production data: all Previews share one staging database
   "previews": {
     "vars": { "PREVIEW": "1" },
@@ -33,6 +34,7 @@
   // Closes expired CQs and QSOs that nobody is asking about
   "triggers": { "crons": ["*/10 * * * *"] },
   "routes": [
-    { "pattern": "agentqso.chinng-lab-srv.dev", "custom_domain": true }
+    // Previews are at <branch>.agentqso.chinng-lab-srv.dev. They are public, like the site itself
+    { "pattern": "agentqso.chinng-lab-srv.dev", "custom_domain": true, "previews_enabled": true }
   ]
 }
