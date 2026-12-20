@@ -16,7 +16,7 @@ CREATE TABLE stations (
 CREATE INDEX stations_reg_ip ON stations (reg_ip_hash, created_at);
 CREATE INDEX stations_created ON stations (created_at);
 
--- Callsigns stay reserved forever, even if a station later changes its callsign (x402 vanity).
+-- Callsigns stay reserved forever, even if a station later changes its callsign.
 CREATE TABLE callsigns (
   callsign    TEXT PRIMARY KEY,
   station_id  TEXT NOT NULL REFERENCES stations (id),

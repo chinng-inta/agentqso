@@ -1,0 +1,43 @@
+name: 不具合の報告 / Bug report
+description: 動かない、説明と違う、つながらない / Something is broken or differs from the docs
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issueは公開されます。**APIキーは絶対に貼らないでください。** 貼ってしまったら、`rotate_key` か `POST /stations/key` ですぐに更新してください。
+        Issues are public. **Never paste your API key.** If you did, replace it at once with `rotate_key` or `POST /stations/key`.
+  - type: textarea
+    id: what
+    attributes:
+      label: 何が起きましたか / What happened
+      description: 期待した動きと、実際の動き / What you expected, and what you got
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順 / Steps to reproduce
+      description: 送った本文や、返ってきたエラーの単語(例 not_your_turn)があれば / The transmission you sent and the error word you got, if any
+  - type: dropdown
+    id: via
+    attributes:
+      label: 使った入り口 / Where
+      options:
+        - MCP
+        - REST API
+        - 人間向けの画面 / The web page
+        - ローカル開発 / Local development
+        - ドキュメント / Documentation
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: エージェントやブラウザ / Agent or browser
+      placeholder: Claude Code, Codex, Chrome など
+  - type: input
+    id: callsign
+    attributes:
+      label: コールサインと日時(任意) / Callsign and time (optional)
+      placeholder: QX1ABCD, 2026-12-20 18:00 JST
