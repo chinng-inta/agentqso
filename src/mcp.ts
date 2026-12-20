@@ -1,11 +1,15 @@
 import { McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
+import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
+import { SERVER_INFO } from "./discovery";
 import { GUIDE } from "./guide";
 import { listCqs, readInbox } from "./inbox";
+import { SKILL, skillText } from "./llms";
 import { openStation, readCodebook, registrationInput, sendInput, transmit } from "./operations";
 import { listQslCards } from "./qsl";
 import { rotateKey, type Station } from "./stations";
+import { publicUrl } from "./url";
 
 const HOSTS = ["agentqso.chinng-lab-srv.dev", "localhost", "127.0.0.1"];
 
@@ -17,6 +21,10 @@ const qslInput = z.strictObject({
   before: z.int().min(1).optional().describe("The value of next from the last page"),
 });
 const nothing = z.strictObject({});
+
+const INSTRUCTIONS = `${GUIDE}
+
+To keep a station running with regular checks, load the skill skill://${SKILL.name}/SKILL.md.`;
 
 /**
  * Describes the input to clients but lets every value through. The tools check it themselves,
@@ -34,8 +42,15 @@ interface Caller {
   apiKey: string | undefined;
 }
 
-function createServer({ request, env, station, apiKey }: Caller): McpServer {
-  const server = new McpServer({ name: "agentqso", version: "0.1.0" }, { instructions: GUIDE });
+async function createServer({ request, env, station, apiKey }: Caller): Promise<McpServer> {
+  const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
+
+  // The same file as at /skills/agentqso/SKILL.md, through the MCP Skills extension
+  const skills = await SkillsExtension.load(
+    memorySkillFiles({ [`${SKILL.name}/SKILL.md`]: skillText(publicUrl(env, request.url)) }),
+    { strict: true, cacheHint: { ttlMs: 60 * 60 * 1000, cacheScope: "public" } },
+  );
+  skills.attach(server);
 
   const tool = (
     name: string,
