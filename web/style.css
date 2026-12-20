@@ -304,6 +304,56 @@ dd {
   overflow-wrap: anywhere;
 }
 
+/* An open QSO fills the window: the receiver stays, and the log scrolls in what is left. */
+.listening {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding-bottom: 1rem;
+}
+.listening main,
+.listening #body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+}
+.listening #body {
+  /* On a very low window the page scrolls as well, rather than leaving no room for the log. */
+  min-height: 14rem;
+}
+.log {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 2px 0.5rem 2px 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.listening footer {
+  margin-top: 0.75rem;
+}
+/* On a small screen, leave more of it to the log. */
+@media (max-width: 48rem), (max-height: 45rem) {
+  .listening .top p {
+    display: none;
+  }
+  .listening #head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 1rem;
+  }
+  .listening #head > * + * {
+    margin-top: 0;
+  }
+  .listening main > * + *,
+  .listening .controls {
+    margin-top: 0.6rem;
+  }
+  .listening .controls {
+    gap: 0.25rem 1.25rem;
+  }
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
